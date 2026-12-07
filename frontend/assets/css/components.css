@@ -189,6 +189,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
 
 .form-group.span-2 {
@@ -221,6 +222,30 @@
 .form-input,
 .form-select {
   height: 38px;
+}
+
+input[type="date"].form-input,
+input[type="time"].form-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.inline-field-action {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.inline-field-action .form-select {
+  flex: 1;
+  min-width: 0;
 }
 
 .form-textarea {

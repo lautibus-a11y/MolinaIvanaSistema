@@ -3,6 +3,7 @@ import { can, store } from '../../core/store.js';
 import { buildWhatsAppUrl, esc, formatBytes, formatDate, formatDateTime, formatMoney, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
+import { openClientModal } from '../clients/index.js';
 
 function photoUrl(propId, mediaId) {
   return getApiUrl(`/api/properties/${propId}/media/${mediaId}`);
@@ -682,7 +683,7 @@ export async function renderTabVisits(root, prop, list, reload) {
     ${
       list.length
         ? `
-          <div class="card table-wrap">
+          <div class="card table-wrap desktop-only">
             <table class="table">
               <thead>
                 <tr>
@@ -699,8 +700,8 @@ export async function renderTabVisits(root, prop, list, reload) {
                   .map(
                     (v) => `
                       <tr>
-                        <td class="font-mono text-sm">${formatDate(v.date)}</td>
-                        <td class="text-sm">${esc(v.startTime)} - ${esc(v.endTime)}</td>
+                        <td class="font-mono text-sm" style="white-space:nowrap;">${formatDate(v.date)}</td>
+                        <td class="text-sm" style="white-space:nowrap;">${esc(v.startTime)} - ${esc(v.endTime)}</td>
                         <td class="font-semibold">${esc(v.title)}</td>
                         <td>
                           ${
@@ -726,6 +727,41 @@ export async function renderTabVisits(root, prop, list, reload) {
                   .join('')}
               </tbody>
             </table>
+          </div>
+
+          <div class="visit-card-list mobile-only">
+            ${list
+              .map(
+                (v) => `
+                  <article class="visit-card">
+                    <div class="visit-card-top">
+                      <span class="visit-datetime-pill">${formatDate(v.date)} · ${esc(v.startTime)}–${esc(v.endTime)} hs</span>
+                      ${statusBadge(v.status, LABELS.visitStatus)}
+                    </div>
+                    <div class="font-semibold" style="font-size:14.5px;">${esc(v.title)}</div>
+                    ${v.notes ? `<p class="text-xs text-muted">${esc(v.notes)}</p>` : ''}
+                    ${
+                      canWrite
+                        ? `
+                          <div class="form-group">
+                            <label class="form-label text-xs">Cambiar estado</label>
+                            <select class="form-select" data-vis-status="${esc(v.id)}">
+                              ${Object.entries(LABELS.visitStatus)
+                                .map(([k, l]) => `<option value="${k}" ${v.status === k ? 'selected' : ''}>${esc(l)}</option>`)
+                                .join('')}
+                            </select>
+                          </div>
+                        `
+                        : ''
+                    }
+                    <div class="visit-card-actions">
+                      ${canWrite ? `<button class="btn btn-secondary btn-sm" data-edit-prop-vis="${esc(v.id)}">${icons.edit} Editar</button>` : ''}
+                      ${canDel ? `<button class="btn btn-danger btn-sm" data-del-prop-vis="${esc(v.id)}">${icons.trash} Eliminar</button>` : ''}
+                    </div>
+                  </article>
+                `
+              )
+              .join('')}
           </div>
         `
         : emptyState({
@@ -808,12 +844,19 @@ async function openPropertyVisitModal(prop, existing, onSaved) {
             <label class="form-label">Hora fin</label>
             <input class="form-input" name="endTime" type="time" value="${esc(v.endTime || '12:00')}" />
           </div>
-          <div class="form-group">
+          <div class="form-group span-2">
             <label class="form-label">Cliente</label>
-            <select class="form-select" name="clientId">
-              <option value="">Sin especificar</option>
-              ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${v.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
-            </select>
+            <div class="inline-field-action">
+              <select class="form-select" name="clientId" id="prop-vis-client-select">
+                <option value="">Sin especificar</option>
+                ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${v.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
+              </select>
+              ${
+                can('clients:write')
+                  ? `<button type="button" class="btn btn-secondary" id="btn-prop-vis-new-client" title="Crear nuevo cliente">${icons.plus} Nuevo</button>`
+                  : ''
+              }
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label">Responsable</label>
@@ -834,6 +877,22 @@ async function openPropertyVisitModal(prop, existing, onSaved) {
       <button type="submit" form="prop-vis-form" class="btn btn-primary">${existing ? 'Guardar cambios' : 'Programar visita'}</button>
     `,
     onMount: (overlay, close) => {
+      const clientSelect = overlay.querySelector('#prop-vis-client-select');
+      overlay.querySelector('#btn-prop-vis-new-client')?.addEventListener('click', () => {
+        openClientModal(
+          null,
+          (created) => {
+            if (!created || !clientSelect) return;
+            const opt = document.createElement('option');
+            opt.value = created.id;
+            opt.textContent = created.fullName;
+            opt.selected = true;
+            clientSelect.appendChild(opt);
+          },
+          { defaultRoles: ['comprador'] }
+        );
+      });
+
       overlay.querySelector('#prop-vis-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);

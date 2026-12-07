@@ -3,6 +3,7 @@ import { can, store } from '../../core/store.js';
 import { esc, formatDate, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
+import { openClientModal } from '../clients/index.js';
 
 let calView = 'month'; // month | week | day
 let currentDate = new Date();
@@ -104,7 +105,7 @@ async function loadCalendarData(container, listOnly) {
       return;
     }
     body.innerHTML = `
-      <div class="card table-wrap">
+      <div class="card table-wrap desktop-only">
         <table class="table">
           <thead>
             <tr>
@@ -122,13 +123,13 @@ async function loadCalendarData(container, listOnly) {
               .map(
                 (v) => `
                   <tr>
-                    <td class="font-mono text-sm">${formatDate(v.date)} · ${esc(v.startTime)}</td>
+                    <td class="font-mono text-sm" style="white-space:nowrap;">${formatDate(v.date)} · ${esc(v.startTime)}${v.endTime ? ` - ${esc(v.endTime)}` : ''}</td>
                     <td class="font-semibold">${esc(v.title)}</td>
                     <td>${esc(propMap.get(v.propertyId)?.code || '—')}</td>
                     <td>${esc(clientMap.get(v.clientId)?.fullName || '—')}</td>
                     <td class="text-sm text-muted">${esc(userMap.get(v.agentId)?.fullName || '—')}</td>
                     <td>${statusBadge(v.status, LABELS.visitStatus)}</td>
-                    <td style="text-align:right;">
+                    <td style="text-align:right; white-space:nowrap;">
                       ${can('visits:write') ? `<button class="btn btn-ghost btn-icon" data-edit-vis="${esc(v.id)}">${icons.edit}</button>` : ''}
                       ${can('visits:delete') ? `<button class="btn btn-ghost btn-icon" data-del-vis="${esc(v.id)}">${icons.trash}</button>` : ''}
                     </td>
@@ -138,6 +139,36 @@ async function loadCalendarData(container, listOnly) {
               .join('')}
           </tbody>
         </table>
+      </div>
+
+      <div class="visit-card-list mobile-only">
+        ${items
+          .map((v) => {
+            const prop = propMap.get(v.propertyId);
+            const cli = clientMap.get(v.clientId);
+            const ag = userMap.get(v.agentId);
+            return `
+              <article class="visit-card">
+                <div class="visit-card-top">
+                  <span class="visit-datetime-pill">${formatDate(v.date)} · ${esc(v.startTime)}${v.endTime ? `–${esc(v.endTime)}` : ''} hs</span>
+                  ${statusBadge(v.status, LABELS.visitStatus)}
+                </div>
+                <div class="font-semibold" style="font-size:14.5px;">${esc(v.title)}</div>
+                <div class="visit-card-meta">
+                  <div><span class="text-xs text-muted">Propiedad</span><div class="truncate font-medium">${esc(prop ? `${prop.code} · ${prop.title}` : '—')}</div></div>
+                  <div><span class="text-xs text-muted">Cliente</span><div class="truncate font-medium">${esc(cli?.fullName || '—')}</div></div>
+                  <div><span class="text-xs text-muted">Responsable</span><div class="truncate">${esc(ag?.fullName || '—')}</div></div>
+                  <div><span class="text-xs text-muted">Tipo</span><div>${esc(LABELS.eventType[v.eventType] || v.eventType)}</div></div>
+                </div>
+                ${v.notes ? `<p class="text-xs text-muted">${esc(v.notes)}</p>` : ''}
+                <div class="visit-card-actions">
+                  ${can('visits:write') ? `<button class="btn btn-secondary btn-sm" data-edit-vis="${esc(v.id)}">${icons.edit} Editar</button>` : ''}
+                  ${can('visits:delete') ? `<button class="btn btn-danger btn-sm" data-del-vis="${esc(v.id)}">${icons.trash} Eliminar</button>` : ''}
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
       </div>
     `;
   } else {
@@ -316,12 +347,19 @@ async function openVisitModal(existing, onSaved) {
               ${(propsRes.items || []).map((p) => `<option value="${esc(p.id)}" ${v.propertyId === p.id ? 'selected' : ''}>${esc(p.code)} — ${esc(p.title)}</option>`).join('')}
             </select>
           </div>
-          <div class="form-group">
+          <div class="form-group span-2">
             <label class="form-label">Cliente asociado</label>
-            <select class="form-select" name="clientId">
-              <option value="">Ninguno</option>
-              ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${v.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
-            </select>
+            <div class="inline-field-action">
+              <select class="form-select" name="clientId" id="visit-client-select">
+                <option value="">Ninguno</option>
+                ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${v.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
+              </select>
+              ${
+                can('clients:write')
+                  ? `<button type="button" class="btn btn-secondary" id="btn-visit-new-client" title="Crear nuevo cliente">${icons.plus} Nuevo</button>`
+                  : ''
+              }
+            </div>
           </div>
           <div class="form-group span-2">
             <label class="form-label">Observaciones</label>
@@ -336,6 +374,22 @@ async function openVisitModal(existing, onSaved) {
       <button type="submit" form="visit-form" class="btn btn-primary">${existing ? 'Guardar cambios' : 'Programar'}</button>
     `,
     onMount: (overlay, close) => {
+      const clientSelect = overlay.querySelector('#visit-client-select');
+      overlay.querySelector('#btn-visit-new-client')?.addEventListener('click', () => {
+        openClientModal(
+          null,
+          (created) => {
+            if (!created || !clientSelect) return;
+            const opt = document.createElement('option');
+            opt.value = created.id;
+            opt.textContent = created.fullName;
+            opt.selected = true;
+            clientSelect.appendChild(opt);
+          },
+          { defaultRoles: ['comprador'] }
+        );
+      });
+
       overlay.querySelector('#visit-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);

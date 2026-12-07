@@ -208,8 +208,8 @@ async function openClientDetailModal(clientId) {
   });
 }
 
-function openClientModal(existing, onSaved) {
-  const c = existing || { roles: ['propietario'] };
+export function openClientModal(existing, onSaved, { defaultRoles = ['propietario'] } = {}) {
+  const c = existing || { roles: defaultRoles };
   openModal({
     title: existing ? 'Editar cliente' : 'Nuevo cliente',
     bodyHtml: `
@@ -284,11 +284,12 @@ function openClientModal(existing, onSaved) {
           expectedVersion: existing?.version,
         };
         try {
-          if (existing) await api.put(`/api/clients/${existing.id}`, payload);
-          else await api.post('/api/clients', payload);
+          const res = existing
+            ? await api.put(`/api/clients/${existing.id}`, payload)
+            : await api.post('/api/clients', payload);
           showToast(existing ? 'Cliente actualizado' : 'Cliente registrado');
           close();
-          await onSaved();
+          await onSaved(res.item);
         } catch (err) {
           overlay.querySelector('#cli-err').textContent = err.message;
         }
