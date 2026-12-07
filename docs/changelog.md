@@ -3,6 +3,8 @@
 ## [1.1.0] - 2026-12-06
 
 ### Agregado
+- Arquitectura de hidratación inicial en memoria (`GET /api/bootstrap` en `worker/src/modules/bootstrap/index.js` + `frontend/assets/js/core/localStore.js`): carga única de índices livianos al abrir la app para navegación, búsqueda y filtros en 0 ms, con sincronización automática contra Worker + R2 en cada escritura y al volver a la pestaña.
+- Caché en memoria con invalidación inmediata en `worker/src/repositories/r2Repository.js` y Edge Cache CDN (`caches.default`) para fotografías de propiedades.
 - Script `worker/scripts/sync-property-data.js` para cargar precios, monedas, ubicaciones, superficies, características y descripciones reales desde `frontend/assets/Descripciones y Precios Propiedades` sobre las propiedades existentes en R2 vía `PUT /api/properties/:id`.
 - Botón de **WhatsApp Web** con ícono SVG original en **Clientes** y en la pestaña **Propietario** de la ficha de propiedad.
 - Pestañas interactivas completas en la ficha de propiedad (`frontend/assets/js/modules/properties/detail-tabs.js`): gestión directa de propietario (asignar existente, crear y asignar, editar, cambiar y desvincular), interesados (crear, vincular, registrar seguimiento y desvincular), visitas (programar, cambiar estado rápido, editar y eliminar), documentación (subir a R2, descargar y eliminar), nueva operación vinculada y notas manuales en historial (`POST /api/properties/:id/history`).

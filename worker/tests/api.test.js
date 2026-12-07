@@ -287,12 +287,19 @@ test('Flujo integral: Acceso directo, CRUD, Reglas de negocio, Concurrencia, Med
   r = await admin.req('GET', `/api/documents/${docId}/download`);
   assert.equal(r.status, 200);
 
-  // 10. Dashboard y Reportes reflejan datos reales
+  // 10. Dashboard, Reportes y Bootstrap reflejan datos reales
   r = await admin.req('GET', '/api/dashboard');
   assert.equal(r.status, 200);
   assert.equal(r.data.kpis.totalProperties, 1);
   assert.equal(r.data.kpis.soldProperties, 1);
   assert.equal(r.data.kpis.totalClients, 2);
+
+  r = await admin.req('GET', '/api/bootstrap');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.auth.authenticated, true);
+  assert.equal(r.data.entities.properties.length, 1);
+  assert.equal(r.data.entities.clients.length, 2);
+  assert.equal(r.data.entities.operations.length, 1);
 
   r = await admin.req('GET', '/api/reports');
   assert.equal(r.status, 200);

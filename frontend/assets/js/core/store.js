@@ -1,14 +1,10 @@
 /**
- * Estado global liviano de la sesión y catálogos compartidos.
+ * Estado global liviano de la sesión y configuración de agencia.
  */
 export const store = {
   user: null,
   permissions: [],
-  agency: { name: 'Inmobiliaria', currencyDefault: 'USD' },
-  needsSetup: false,
-  users: [],
-  clients: [],
-  propertiesIndex: [],
+  agency: { name: 'Gestión Inmobiliaria', currencyDefault: 'USD' },
 };
 
 export function can(permission) {
@@ -18,4 +14,3 @@ export function can(permission) {
   const [mod] = permission.split(':');
   return perms.includes(`${mod}:*`);
 }
-

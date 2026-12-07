@@ -3,6 +3,7 @@ import { buildCorsHeaders, errorResponse, jsonResponse } from './utils/response.
 import { Errors } from './utils/errors.js';
 
 import { ensureDefaultUser, handleAuth } from './modules/auth/index.js';
+import { handleBootstrap } from './modules/bootstrap/index.js';
 import { handleDashboard } from './modules/dashboard/index.js';
 import { handleProperties } from './modules/properties/index.js';
 import { handleClients } from './modules/clients/index.js';
@@ -46,6 +47,7 @@ export default {
         return await handleAuth(ctx);
       }
 
+      if (path === '/api/bootstrap' && method === 'GET') return await handleBootstrap(ctx);
       if (path === '/api/dashboard') return await handleDashboard(ctx);
       if (path === '/api/properties' || path.startsWith('/api/properties/')) return await handleProperties(ctx);
       if (path === '/api/clients' || path.startsWith('/api/clients/')) return await handleClients(ctx);

@@ -1,4 +1,5 @@
-import { api } from './core/api.js';
+import { hydrateBootstrap } from './core/api.js';
+import { getLastSyncAt } from './core/localStore.js';
 import { can, store } from './core/store.js';
 import { esc } from './utils/format.js';
 import { icons } from './utils/icons.js';
@@ -76,12 +77,24 @@ const appRoot = document.getElementById('app');
 
 async function bootstrap() {
   try {
-    const status = await api.get('/api/auth/status');
+    const data = await hydrateBootstrap();
+    const status = data.auth || {};
     store.agency = status.agency || store.agency;
     store.user = status.user;
     store.permissions = status.permissions || ['*'];
     renderShell();
     await navigate();
+
+    // Sincronización silenciosa en segundo plano al volver a la pestaña tras >30s
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - getLastSyncAt() > 30_000) {
+        hydrateBootstrap()
+          .then((fresh) => {
+            if (fresh?.auth?.agency) store.agency = fresh.auth.agency;
+          })
+          .catch(() => {});
+      }
+    });
   } catch (err) {
     appRoot.innerHTML = `
       <div class="auth-screen">

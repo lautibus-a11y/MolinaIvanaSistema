@@ -1,6 +1,16 @@
+import {
+  applyBootstrapData,
+  clearDetailCache,
+  getCachedDetail,
+  resolveFromLocalStore,
+  setCachedDetail,
+} from './localStore.js';
+
 /**
  * Cliente HTTP centralizado para comunicación con Cloudflare Worker.
- * Incluye cookies HttpOnly (credentials: 'include') y protección CSRF.
+ * - Lecturas de listados, Dashboard y Reportes se resuelven en 0 ms desde localStore (hidratado por /api/bootstrap).
+ * - Fichas individuales detalladas se cachean tras la primera apertura.
+ * - Toda escritura (POST/PUT/PATCH/DELETE/upload) pasa siempre por el Worker -> R2 y sincroniza localStore al instante.
  */
 const DEFAULT_LOCAL_API = 'http://127.0.0.1:8787';
 
@@ -15,82 +25,80 @@ function resolveApiBase() {
 
 export const API_BASE = resolveApiBase();
 
-let csrfToken = null;
-const GET_CACHE_TTL_MS = 25_000;
-const getCache = new Map();
-const inFlightGets = new Map();
-
-export function setCsrfToken(token) {
-  csrfToken = token || null;
-}
-
-export function clearApiCache() {
-  getCache.clear();
-}
-
 export function getApiUrl(path) {
   return `${API_BASE}${path}`;
 }
 
-export async function apiRequest(path, { method = 'GET', body = null, isFormData = false, noCache = false } = {}) {
-  const upper = method.toUpperCase();
-
-  // Caché rápida en memoria para GET (invalidada automáticamente ante cualquier mutación)
-  if (upper === 'GET' && !noCache) {
-    const hit = getCache.get(path);
-    if (hit && Date.now() - hit.ts < GET_CACHE_TTL_MS) {
-      return structuredClone(hit.data);
-    }
-    if (inFlightGets.has(path)) {
-      return structuredClone(await inFlightGets.get(path));
-    }
-  } else if (upper !== 'GET') {
-    getCache.clear();
-  }
-
+async function rawFetch(path, { method = 'GET', body = null, isFormData = false } = {}) {
   const headers = {};
   if (!isFormData && body !== null) {
     headers['Content-Type'] = 'application/json';
   }
-  if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(upper)) {
-    headers['X-CSRF-Token'] = csrfToken;
+
+  const res = await fetch(getApiUrl(path), {
+    method,
+    credentials: 'include',
+    headers,
+    body: body === null ? undefined : isFormData ? body : JSON.stringify(body),
+  });
+
+  if (res.status === 204) return null;
+
+  const contentType = res.headers.get('Content-Type') || '';
+  const data = contentType.includes('application/json') ? await res.json() : await res.text();
+
+  if (!res.ok) {
+    const message = data?.error?.message || `Error HTTP ${res.status}`;
+    const err = new Error(message);
+    err.status = res.status;
+    err.code = data?.error?.code || 'API_ERROR';
+    err.details = data?.error?.details || null;
+    throw err;
   }
 
-  const runFetch = async () => {
-    const res = await fetch(getApiUrl(path), {
-      method: upper,
-      credentials: 'include',
-      headers,
-      body: body === null ? undefined : isFormData ? body : JSON.stringify(body),
+  return data;
+}
+
+let bootstrapInFlight = null;
+
+/**
+ * Descarga el snapshot inicial (o refresca tras una escritura / cambio de pestaña).
+ */
+export async function hydrateBootstrap() {
+  if (bootstrapInFlight) return bootstrapInFlight;
+  bootstrapInFlight = rawFetch('/api/bootstrap', { method: 'GET' })
+    .then((data) => {
+      applyBootstrapData(data);
+      return data;
+    })
+    .finally(() => {
+      bootstrapInFlight = null;
     });
+  return bootstrapInFlight;
+}
 
-    if (res.status === 204) return null;
+export async function apiRequest(path, { method = 'GET', body = null, isFormData = false } = {}) {
+  const upper = method.toUpperCase();
 
-    const contentType = res.headers.get('Content-Type') || '';
-    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+  if (upper === 'GET') {
+    const localHit = resolveFromLocalStore(path);
+    if (localHit !== undefined) return localHit;
 
-    if (!res.ok) {
-      const message = data?.error?.message || `Error HTTP ${res.status}`;
-      const err = new Error(message);
-      err.status = res.status;
-      err.code = data?.error?.code || 'API_ERROR';
-      err.details = data?.error?.details || null;
-      throw err;
+    const detailHit = getCachedDetail(path);
+    if (detailHit !== null) return detailHit;
+
+    const data = await rawFetch(path, { method: 'GET' });
+    if (path !== '/api/settings') {
+      setCachedDetail(path, data);
     }
-
-    if (upper === 'GET' && !noCache) {
-      getCache.set(path, { data, ts: Date.now() });
-    }
-    return data;
-  };
-
-  if (upper === 'GET' && !noCache) {
-    const promise = runFetch().finally(() => inFlightGets.delete(path));
-    inFlightGets.set(path, promise);
-    return structuredClone(await promise);
+    return structuredClone(data);
   }
 
-  return runFetch();
+  // Escritura real en Worker -> R2 + sincronización inmediata del store local
+  const result = await rawFetch(path, { method: upper, body, isFormData });
+  clearDetailCache();
+  await hydrateBootstrap();
+  return result;
 }
 
 export const api = {
@@ -101,4 +109,3 @@ export const api = {
   delete: (path) => apiRequest(path, { method: 'DELETE' }),
   upload: (path, formData) => apiRequest(path, { method: 'POST', body: formData, isFormData: true }),
 };
-
