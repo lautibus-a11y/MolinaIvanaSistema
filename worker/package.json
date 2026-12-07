@@ -1,0 +1,16 @@
+{
+  "name": "inmobiliaria-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "test": "node --test tests/api.test.js",
+    "dev:local": "node dev-server.js"
+  },
+  "devDependencies": {
+    "wrangler": "^3.99.0"
+  }
+}
+

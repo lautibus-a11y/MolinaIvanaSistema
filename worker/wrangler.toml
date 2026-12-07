@@ -1,0 +1,14 @@
+name = "inmobiliaria-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[r2_buckets]]
+binding = "INMO_BUCKET"
+bucket_name = "inmobiliaria-data"
+preview_bucket_name = "inmobiliaria-data-preview"
+
+[vars]
+ENVIRONMENT = "development"
+ALLOWED_ORIGIN = "http://127.0.0.1:8788"
+SESSION_TTL_HOURS = "24"
+

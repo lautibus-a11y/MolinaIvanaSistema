@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+
+# Node & Wrangler
+node_modules/
+worker/.wrangler/
+worker/.local-r2/
+.dev.vars
+.env
+.env.*
+
+# Carpeta local de importación masiva (fotos crudas y TXT fuente; no subir a GitHub ni Pages)
+datos-importacion/
