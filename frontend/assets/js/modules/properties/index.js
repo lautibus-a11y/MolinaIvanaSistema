@@ -654,81 +654,93 @@ export async function openPropertyFormModal(existing, onSaved) {
   });
 }
 
-// === FICHA INDIVIDUAL DE PROPIEDAD (7 PESTAÑAS) ===
-async function renderPropertyDetail(container, propertyId, activeTab = 'general') {
+// === FICHA INDIVIDUAL DE PROPIEDAD (7 PESTAÑAS — cambio instantáneo sin recargar API) ===
+async function renderPropertyDetail(container, propertyId, initialTab = 'general') {
   container.innerHTML = `<div class="skeleton" style="height:360px;"></div>`;
-  const { item: prop, related } = await api.get(`/api/properties/${propertyId}`);
-  const primaryPhoto = (prop.photos || []).find((ph) => ph.isPrimary) || (prop.photos || [])[0] || null;
+  let currentTab = initialTab;
 
-  const tabs = [
-    ['general', 'Información general', 'info'],
-    ['multimedia', 'Multimedia', 'image'],
-    ['owner', 'Propietario', 'users'],
-    ['interested', 'Interesados', 'clients'],
-    ['visits', 'Visitas', 'calendar'],
-    ['documents', 'Documentación', 'documents'],
-    ['history', 'Historial', 'history'],
-  ];
+  const loadAndRender = async () => {
+    const { item: prop, related } = await api.get(`/api/properties/${propertyId}`);
+    const primaryPhoto = (prop.photos || []).find((ph) => ph.isPrimary) || (prop.photos || [])[0] || null;
 
-  container.innerHTML = `
-    <div class="page-header">
-      <div class="flex items-center gap-3">
-        <a href="#/properties" class="btn btn-secondary btn-icon" title="Volver">${icons.arrowLeft}</a>
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="badge badge-dark font-mono">${esc(prop.code)}</span>
-            ${statusBadge(prop.status, LABELS.propertyStatus)}
-            <span class="text-xs text-muted">${esc(LABELS.operationType[prop.operationType])}</span>
+    const tabs = [
+      ['general', 'Información general', 'info'],
+      ['multimedia', 'Multimedia', 'image'],
+      ['owner', 'Propietario', 'users'],
+      ['interested', 'Interesados', 'clients'],
+      ['visits', 'Visitas', 'calendar'],
+      ['documents', 'Documentación', 'documents'],
+      ['history', 'Historial', 'history'],
+    ];
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div class="flex items-center gap-3">
+          <a href="#/properties" class="btn btn-secondary btn-icon" title="Volver">${icons.arrowLeft}</a>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="badge badge-dark font-mono">${esc(prop.code)}</span>
+              ${statusBadge(prop.status, LABELS.propertyStatus)}
+              <span class="text-xs text-muted">${esc(LABELS.operationType[prop.operationType])}</span>
+            </div>
+            <h1 style="margin-top:4px;">${esc(prop.title)}</h1>
+            <p>${esc(prop.address)}, ${esc(prop.city)}${prop.province ? `, ${esc(prop.province)}` : ''}</p>
           </div>
-          <h1 style="margin-top:4px;">${esc(prop.title)}</h1>
-          <p>${esc(prop.address)}, ${esc(prop.city)}${prop.province ? `, ${esc(prop.province)}` : ''}</p>
+        </div>
+        <div class="flex gap-2">
+          ${
+            can('properties:write')
+              ? `
+                <button class="btn btn-secondary" id="detail-status-btn">Cambiar estado</button>
+                <button class="btn btn-primary" id="detail-edit-btn">${icons.edit} Editar</button>
+              `
+              : ''
+          }
         </div>
       </div>
-      <div class="flex gap-2">
-        ${
-          can('properties:write')
-            ? `
-              <button class="btn btn-secondary" id="detail-status-btn">Cambiar estado</button>
-              <button class="btn btn-primary" id="detail-edit-btn">${icons.edit} Editar</button>
-            `
-            : ''
-        }
+
+      <div class="tabs">
+        ${tabs
+          .map(
+            ([key, label, iconKey]) =>
+              `<button class="tab-btn ${currentTab === key ? 'active' : ''}" data-tab="${key}">${icons[iconKey]}<span>${esc(label)}</span></button>`
+          )
+          .join('')}
       </div>
-    </div>
 
-    <div class="tabs">
-      ${tabs
-        .map(
-          ([key, label, iconKey]) =>
-            `<button class="tab-btn ${activeTab === key ? 'active' : ''}" data-tab="${key}">${icons[iconKey]}<span>${esc(label)}</span></button>`
-        )
-        .join('')}
-    </div>
+      <div id="prop-tab-content"></div>
+    `;
 
-    <div id="prop-tab-content"></div>
-  `;
+    const tabRoot = container.querySelector('#prop-tab-content');
 
-  container.querySelector('#detail-edit-btn')?.addEventListener('click', () => {
-    openPropertyFormModal(prop, () => renderPropertyDetail(container, propertyId, activeTab));
-  });
-  container.querySelector('#detail-status-btn')?.addEventListener('click', () => {
-    openQuickStatusModal(prop, () => renderPropertyDetail(container, propertyId, activeTab));
-  });
-  container.querySelectorAll('[data-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      renderPropertyDetail(container, propertyId, btn.dataset.tab);
+    const showTab = async (tabKey) => {
+      currentTab = tabKey;
+      container.querySelectorAll('[data-tab]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === tabKey);
+      });
+      if (tabKey === 'general') renderTabGeneral(tabRoot, prop, primaryPhoto, related, loadAndRender);
+      else if (tabKey === 'multimedia') renderTabMultimedia(tabRoot, prop, loadAndRender);
+      else if (tabKey === 'owner') await renderTabOwner(tabRoot, prop, related.owner, loadAndRender);
+      else if (tabKey === 'interested') await renderTabInterested(tabRoot, prop, related.interested, loadAndRender);
+      else if (tabKey === 'visits') await renderTabVisits(tabRoot, prop, related.visits, loadAndRender);
+      else if (tabKey === 'documents') renderTabDocuments(tabRoot, prop, related.documents, loadAndRender);
+      else if (tabKey === 'history') renderTabHistory(tabRoot, prop, prop.history || [], loadAndRender);
+    };
+
+    container.querySelector('#detail-edit-btn')?.addEventListener('click', () => {
+      openPropertyFormModal(prop, loadAndRender);
     });
-  });
+    container.querySelector('#detail-status-btn')?.addEventListener('click', () => {
+      openQuickStatusModal(prop, loadAndRender);
+    });
+    container.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => showTab(btn.dataset.tab));
+    });
 
-  const tabRoot = container.querySelector('#prop-tab-content');
-  const reloadTab = () => renderPropertyDetail(container, propertyId, activeTab);
-  if (activeTab === 'general') renderTabGeneral(tabRoot, prop, primaryPhoto, related, reloadTab);
-  else if (activeTab === 'multimedia') renderTabMultimedia(tabRoot, prop, reloadTab);
-  else if (activeTab === 'owner') await renderTabOwner(tabRoot, prop, related.owner, reloadTab);
-  else if (activeTab === 'interested') await renderTabInterested(tabRoot, prop, related.interested, reloadTab);
-  else if (activeTab === 'visits') await renderTabVisits(tabRoot, prop, related.visits, reloadTab);
-  else if (activeTab === 'documents') renderTabDocuments(tabRoot, prop, related.documents, reloadTab);
-  else if (activeTab === 'history') renderTabHistory(tabRoot, prop, prop.history || [], reloadTab);
+    await showTab(currentTab);
+  };
+
+  await loadAndRender();
 }
 
 function renderTabMultimedia(root, prop, reload) {

@@ -17,7 +17,7 @@ import { handleUsers } from './modules/users/index.js';
 import { handleSettings } from './modules/settings/index.js';
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, execCtx) {
     const corsHeaders = buildCorsHeaders(request, env);
 
     if (request.method === 'OPTIONS') {
@@ -40,7 +40,7 @@ export default {
 
       const defaultUser = await ensureDefaultUser(repo);
       const auth = { user: defaultUser, session: null };
-      const ctx = { request, url, env, repo, path, method, corsHeaders, auth };
+      const ctx = { request, url, env, repo, path, method, corsHeaders, auth, execCtx };
 
       if (path.startsWith('/api/auth/')) {
         return await handleAuth(ctx);

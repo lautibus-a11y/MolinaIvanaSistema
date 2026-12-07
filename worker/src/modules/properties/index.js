@@ -134,10 +134,22 @@ export async function handleProperties(ctx) {
   const mediaItemMatch = path.match(/^\/api\/properties\/([^/]+)\/media\/([^/]+)$/);
   const mediaPrimaryMatch = path.match(/^\/api\/properties\/([^/]+)\/media\/([^/]+)\/primary$/);
 
-  // GET /api/properties/:id/media/:mediaId — servir imagen o video desde R2
+  // GET /api/properties/:id/media/:mediaId — servir imagen o video desde R2 con Edge Cache (CDN)
   if (mediaItemMatch && method === 'GET') {
-    await requirePermission(repo, auth.user, 'properties:read');
     const [, propId, mediaId] = mediaItemMatch;
+    const edgeCache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+    const cacheKey = new Request(url.toString(), { method: 'GET' });
+
+    if (edgeCache) {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        const resp = new Response(cached.body, cached);
+        Object.entries(corsHeaders).forEach(([k, v]) => resp.headers.set(k, v));
+        return resp;
+      }
+    }
+
+    await requirePermission(repo, auth.user, 'properties:read');
     const prop = await repo.getEntity('properties', propId);
     if (!prop) throw Errors.notFound('Propiedad no encontrada');
     const media = [...(prop.photos || []), ...(prop.videos || [])].find((m) => m.id === mediaId);
@@ -145,14 +157,20 @@ export async function handleProperties(ctx) {
 
     const obj = await repo.getBinary(media.key);
     if (!obj) throw Errors.notFound('Archivo no encontrado en almacenamiento');
-    return new Response(obj.body, {
+
+    const response = new Response(obj.body, {
       status: 200,
       headers: {
         ...corsHeaders,
         'Content-Type': media.mimeType || obj.httpMetadata?.contentType || 'application/octet-stream',
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': 'public, max-age=31536000, immutable',
       },
     });
+
+    if (edgeCache && ctx.execCtx?.waitUntil) {
+      ctx.execCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
+    }
+    return response;
   }
 
   // GET /api/properties — listado con búsqueda, filtros combinables, orden y paginación

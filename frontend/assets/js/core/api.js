@@ -16,46 +16,81 @@ function resolveApiBase() {
 export const API_BASE = resolveApiBase();
 
 let csrfToken = null;
+const GET_CACHE_TTL_MS = 25_000;
+const getCache = new Map();
+const inFlightGets = new Map();
 
 export function setCsrfToken(token) {
   csrfToken = token || null;
+}
+
+export function clearApiCache() {
+  getCache.clear();
 }
 
 export function getApiUrl(path) {
   return `${API_BASE}${path}`;
 }
 
-export async function apiRequest(path, { method = 'GET', body = null, isFormData = false } = {}) {
+export async function apiRequest(path, { method = 'GET', body = null, isFormData = false, noCache = false } = {}) {
+  const upper = method.toUpperCase();
+
+  // Caché rápida en memoria para GET (invalidada automáticamente ante cualquier mutación)
+  if (upper === 'GET' && !noCache) {
+    const hit = getCache.get(path);
+    if (hit && Date.now() - hit.ts < GET_CACHE_TTL_MS) {
+      return structuredClone(hit.data);
+    }
+    if (inFlightGets.has(path)) {
+      return structuredClone(await inFlightGets.get(path));
+    }
+  } else if (upper !== 'GET') {
+    getCache.clear();
+  }
+
   const headers = {};
   if (!isFormData && body !== null) {
     headers['Content-Type'] = 'application/json';
   }
-  if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
+  if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(upper)) {
     headers['X-CSRF-Token'] = csrfToken;
   }
 
-  const res = await fetch(getApiUrl(path), {
-    method,
-    credentials: 'include',
-    headers,
-    body: body === null ? undefined : isFormData ? body : JSON.stringify(body),
-  });
+  const runFetch = async () => {
+    const res = await fetch(getApiUrl(path), {
+      method: upper,
+      credentials: 'include',
+      headers,
+      body: body === null ? undefined : isFormData ? body : JSON.stringify(body),
+    });
 
-  if (res.status === 204) return null;
+    if (res.status === 204) return null;
 
-  const contentType = res.headers.get('Content-Type') || '';
-  const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    const contentType = res.headers.get('Content-Type') || '';
+    const data = contentType.includes('application/json') ? await res.json() : await res.text();
 
-  if (!res.ok) {
-    const message = data?.error?.message || `Error HTTP ${res.status}`;
-    const err = new Error(message);
-    err.status = res.status;
-    err.code = data?.error?.code || 'API_ERROR';
-    err.details = data?.error?.details || null;
-    throw err;
+    if (!res.ok) {
+      const message = data?.error?.message || `Error HTTP ${res.status}`;
+      const err = new Error(message);
+      err.status = res.status;
+      err.code = data?.error?.code || 'API_ERROR';
+      err.details = data?.error?.details || null;
+      throw err;
+    }
+
+    if (upper === 'GET' && !noCache) {
+      getCache.set(path, { data, ts: Date.now() });
+    }
+    return data;
+  };
+
+  if (upper === 'GET' && !noCache) {
+    const promise = runFetch().finally(() => inFlightGets.delete(path));
+    inFlightGets.set(path, promise);
+    return structuredClone(await promise);
   }
 
-  return data;
+  return runFetch();
 }
 
 export const api = {

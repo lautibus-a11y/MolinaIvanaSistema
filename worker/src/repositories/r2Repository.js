@@ -1,27 +1,68 @@
 import { Errors } from '../utils/errors.js';
 import { nowIso } from '../utils/id.js';
 
+const CACHE_TTL_MS = 30_000;
+const bucketCaches = new WeakMap();
+
+function getBucketCache(bucket) {
+  let cache = bucketCaches.get(bucket);
+  if (!cache) {
+    cache = new Map();
+    bucketCaches.set(bucket, cache);
+  }
+  return cache;
+}
+
 /**
  * Repositorio genérico sobre Cloudflare R2.
- * Implementa almacenamiento por ítem + índice liviano + control de concurrencia optimista (ETag y version).
+ * Implementa almacenamiento por ítem + índice liviano + control de concurrencia optimista (ETag y version)
+ * + caché liviana en memoria por isolate con invalidación inmediata en cada escritura.
  */
 export class R2Repository {
   constructor(bucket) {
     this.bucket = bucket;
+    this.cache = getBucketCache(bucket);
+  }
+
+  _cacheGet(key) {
+    const entry = this.cache.get(key);
+    if (!entry) return undefined;
+    if (Date.now() - entry.ts > CACHE_TTL_MS) {
+      this.cache.delete(key);
+      return undefined;
+    }
+    return entry.data;
+  }
+
+  _cacheSet(key, data) {
+    this.cache.set(key, { data, ts: Date.now() });
+  }
+
+  _cacheDel(key) {
+    this.cache.delete(key);
   }
 
   async getJsonWithMeta(key) {
     const obj = await this.bucket.get(key);
-    if (!obj) return { data: null, etag: null };
+    if (!obj) {
+      this._cacheDel(key);
+      return { data: null, etag: null };
+    }
     const text = await obj.text();
     try {
-      return { data: JSON.parse(text), etag: obj.etag || obj.httpEtag || null };
+      const parsed = JSON.parse(text);
+      this._cacheSet(key, parsed);
+      return { data: parsed, etag: obj.etag || obj.httpEtag || null };
     } catch {
       throw new Error(`Archivo JSON corrupto en R2: ${key}`);
     }
   }
 
   async getJson(key, fallback = null) {
+    const cached = this._cacheGet(key);
+    if (cached !== undefined) {
+      return cached !== null ? cached : fallback;
+    }
     const { data } = await this.getJsonWithMeta(key);
     return data !== null ? data : fallback;
   }
@@ -36,13 +77,16 @@ export class R2Repository {
     }
     const result = await this.bucket.put(key, body, options);
     if (!result) {
+      this._cacheDel(key);
       throw Errors.conflict('Conflicto de escritura concurrente. Por favor recargá e intentá nuevamente.');
     }
+    this._cacheSet(key, value);
     return result;
   }
 
   async deleteKey(key) {
     await this.bucket.delete(key);
+    this._cacheDel(key);
   }
 
   /**
