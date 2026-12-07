@@ -123,26 +123,14 @@ test('Flujo integral: Acceso directo, CRUD, Reglas de negocio, Concurrencia, Med
   assert.equal(r.data.authenticated, true);
   assert.equal(r.data.user.role, 'admin');
 
-  // 2. Validación estricta de Cliente: rechaza datos incompletos y correos inválidos
+  // 2. Flexibilidad en Cliente: permite guardar con pocos datos y texto libre en correo
   r = await admin.req('POST', '/api/clients', {
-    body: { fullName: 'Incompleto', roles: ['propietario'] },
+    body: { fullName: 'Contacto Rápido', email: 'sin correo todavia' },
   });
-  assert.equal(r.status, 422);
+  assert.equal(r.status, 201);
+  await admin.req('DELETE', `/api/clients/${r.data.item.id}`);
 
-  r = await admin.req('POST', '/api/clients', {
-    body: {
-      fullName: 'Correo Malo',
-      dni: '30111999',
-      phone: '1155551234',
-      whatsapp: '1155551234',
-      email: 'cualquiercosa@mal',
-      address: 'Calle Falsa 123',
-      roles: ['propietario'],
-    },
-  });
-  assert.equal(r.status, 422);
-
-  // 2b. Crear Cliente válido (propietario + vendedor sin duplicar)
+  // 2b. Crear Cliente completo (propietario + vendedor sin duplicar)
   r = await admin.req('POST', '/api/clients', {
     body: {
       fullName: 'Carlos Gómez',

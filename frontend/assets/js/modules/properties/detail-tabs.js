@@ -367,27 +367,27 @@ function openOwnerModal(existing, onDone) {
         <div class="form-grid">
           <div class="form-group span-2">
             <label class="form-label">Nombre y apellido *</label>
-            <input class="form-input" name="fullName" required minlength="3" value="${esc(c.fullName || '')}" placeholder="Ej. María González" />
+            <input class="form-input" name="fullName" required value="${esc(c.fullName || '')}" placeholder="Ej. María González" />
           </div>
           <div class="form-group">
-            <label class="form-label">DNI / Identificación *</label>
-            <input class="form-input" name="dni" required minlength="6" value="${esc(c.dni || '')}" placeholder="Ej. 32456789" />
+            <label class="form-label">DNI / Identificación</label>
+            <input class="form-input" name="dni" value="${esc(c.dni || '')}" />
           </div>
           <div class="form-group">
-            <label class="form-label">Correo electrónico *</label>
-            <input class="form-input" name="email" type="email" required pattern="^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$" value="${esc(c.email || '')}" placeholder="nombre@dominio.com" />
+            <label class="form-label">Correo electrónico</label>
+            <input class="form-input" name="email" type="text" value="${esc(c.email || '')}" />
           </div>
           <div class="form-group">
-            <label class="form-label">Teléfono *</label>
-            <input class="form-input" name="phone" type="tel" required minlength="7" value="${esc(c.phone || '')}" placeholder="Ej. +54 11 4567-8900" />
+            <label class="form-label">Teléfono</label>
+            <input class="form-input" name="phone" type="text" value="${esc(c.phone || '')}" />
           </div>
           <div class="form-group">
-            <label class="form-label">WhatsApp *</label>
-            <input class="form-input" name="whatsapp" type="tel" required minlength="7" value="${esc(c.whatsapp || '')}" placeholder="Ej. +54 9 11 4567-8900" />
+            <label class="form-label">WhatsApp</label>
+            <input class="form-input" name="whatsapp" type="text" value="${esc(c.whatsapp || '')}" />
           </div>
           <div class="form-group span-2">
-            <label class="form-label">Dirección *</label>
-            <input class="form-input" name="address" required minlength="4" value="${esc(c.address || '')}" placeholder="Ej. Av. Rivadavia 14600, Ramos Mejía" />
+            <label class="form-label">Dirección</label>
+            <input class="form-input" name="address" value="${esc(c.address || '')}" />
           </div>
           <div class="form-group span-2">
             <label class="form-label">Observaciones</label>
@@ -537,7 +537,7 @@ export async function renderTabInterested(root, prop, linkedList, reload) {
             </div>
             <div class="form-group">
               <label class="form-label">Correo electrónico</label>
-              <input class="form-input" name="email" type="email" />
+              <input class="form-input" name="email" type="text" />
             </div>
             <div class="form-group">
               <label class="form-label">Presupuesto máximo</label>

@@ -1,6 +1,6 @@
 import { Errors } from '../../utils/errors.js';
 import { jsonResponse } from '../../utils/response.js';
-import { optionalString, readJsonBody, requirePhone, requireString, validateEmail } from '../../utils/validation.js';
+import { optionalString, readJsonBody, requireString } from '../../utils/validation.js';
 import { generateId, nowIso } from '../../utils/id.js';
 import { requirePermission } from '../../middleware/permissions.js';
 import { logAudit } from '../../services/audit.js';
@@ -19,15 +19,10 @@ const clientSummary = (c) => ({
   updatedAt: c.updatedAt,
 });
 
-function validateRoles(roles) {
-  if (!Array.isArray(roles) || roles.length === 0) {
-    throw Errors.unprocessable('Seleccioná al menos un rol para el cliente', { field: 'roles' });
-  }
+function normalizeRoles(roles) {
+  if (!Array.isArray(roles) || roles.length === 0) return ['otro'];
   const unique = [...new Set(roles.filter((r) => CLIENT_ROLES.includes(r)))];
-  if (unique.length === 0) {
-    throw Errors.unprocessable('Roles de cliente inválidos', { field: 'roles' });
-  }
-  return unique;
+  return unique.length > 0 ? unique : ['otro'];
 }
 
 export async function handleClients(ctx) {
@@ -87,21 +82,23 @@ export async function handleClients(ctx) {
     );
   }
 
-  // POST /api/clients
+  // POST /api/clients — solo Nombre es obligatorio; el resto admite texto libre u opcional
   if (path === '/api/clients' && method === 'POST') {
     await requirePermission(repo, auth.user, 'clients:write');
     const body = await readJsonBody(request);
-    const fullName = requireString(body.fullName, 'Nombre y apellido', { min: 3, max: 140 });
-    const dni = requireString(body.dni, 'DNI / Identificación', { min: 6, max: 40 });
-    const phone = requirePhone(body.phone, 'Teléfono');
-    const whatsapp = requirePhone(body.whatsapp, 'WhatsApp');
-    const email = validateEmail(body.email, { required: true });
-    const address = requireString(body.address, 'Dirección', { min: 4, max: 200 });
-    const roles = validateRoles(body.roles);
+    const fullName = requireString(body.fullName, 'Nombre y apellido', { min: 1, max: 140 });
+    const dni = optionalString(body.dni, { max: 60 });
+    const phone = optionalString(body.phone, { max: 80 });
+    const whatsapp = optionalString(body.whatsapp, { max: 80 });
+    const email = optionalString(body.email, { max: 160 });
+    const address = optionalString(body.address, { max: 200 });
+    const roles = normalizeRoles(body.roles);
 
-    const existing = await repo.listEntity('clients');
-    if (existing.some((c) => c.dni && c.dni.toLowerCase() === dni.toLowerCase())) {
-      throw Errors.conflict('Ya existe un cliente registrado con ese DNI/Identificación. Editá el registro existente para agregarle roles.');
+    if (dni) {
+      const existing = await repo.listEntity('clients');
+      if (existing.some((c) => c.dni && c.dni.toLowerCase() === dni.toLowerCase())) {
+        throw Errors.conflict('Ya existe un cliente registrado con ese DNI/Identificación. Editá el registro existente para agregarle roles.');
+      }
     }
 
     const client = await repo.createEntity(
@@ -146,7 +143,7 @@ export async function handleClients(ctx) {
     await requirePermission(repo, auth.user, 'clients:write');
     const id = idMatch[1];
     const body = await readJsonBody(request);
-    const dni = body.dni !== undefined ? requireString(body.dni, 'DNI / Identificación', { min: 6, max: 40 }) : undefined;
+    const dni = body.dni !== undefined ? optionalString(body.dni, { max: 60 }) : undefined;
 
     if (dni) {
       const existing = await repo.listEntity('clients');
@@ -159,7 +156,7 @@ export async function handleClients(ctx) {
       'clients',
       id,
       (cur) => {
-        const nextRoles = body.roles !== undefined ? validateRoles(body.roles) : cur.roles;
+        const nextRoles = body.roles !== undefined ? normalizeRoles(body.roles) : cur.roles;
         const history = Array.isArray(cur.history) ? cur.history : [];
         history.unshift({
           date: nowIso(),
@@ -170,12 +167,12 @@ export async function handleClients(ctx) {
         });
         return {
           ...cur,
-          fullName: body.fullName !== undefined ? requireString(body.fullName, 'Nombre y apellido', { min: 3, max: 140 }) : cur.fullName,
+          fullName: body.fullName !== undefined ? requireString(body.fullName, 'Nombre y apellido', { min: 1, max: 140 }) : cur.fullName,
           dni: dni !== undefined ? dni : cur.dni,
-          phone: body.phone !== undefined ? requirePhone(body.phone, 'Teléfono') : cur.phone,
-          whatsapp: body.whatsapp !== undefined ? requirePhone(body.whatsapp, 'WhatsApp') : cur.whatsapp,
-          email: body.email !== undefined ? validateEmail(body.email, { required: true }) : cur.email,
-          address: body.address !== undefined ? requireString(body.address, 'Dirección', { min: 4, max: 200 }) : cur.address,
+          phone: body.phone !== undefined ? optionalString(body.phone, { max: 80 }) : cur.phone,
+          whatsapp: body.whatsapp !== undefined ? optionalString(body.whatsapp, { max: 80 }) : cur.whatsapp,
+          email: body.email !== undefined ? optionalString(body.email, { max: 160 }) : cur.email,
+          address: body.address !== undefined ? optionalString(body.address, { max: 200 }) : cur.address,
           roles: nextRoles,
           notes: body.notes !== undefined ? optionalString(body.notes, { max: 2000 }) : cur.notes,
           history: history.slice(0, 100),

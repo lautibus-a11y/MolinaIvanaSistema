@@ -76,7 +76,7 @@ export async function handleInterested(ctx) {
   if (path === '/api/interested' && method === 'POST') {
     await requirePermission(repo, auth.user, 'interested:write');
     const body = await readJsonBody(request);
-    const fullName = requireString(body.fullName, 'Nombre completo', { min: 2, max: 140 });
+    const fullName = requireString(body.fullName, 'Nombre completo', { min: 1, max: 140 });
     const operationType = requireEnum(body.operationType || 'venta', ['venta', 'alquiler', 'ambas'], 'Tipo de operación');
     const status = requireEnum(body.status || 'activo', INTERESTED_STATUS, 'Estado');
     const currency = requireEnum(body.currency || 'USD', ['USD', 'ARS', 'EUR'], 'Moneda');
@@ -96,9 +96,9 @@ export async function handleInterested(ctx) {
         id: generateId('int'),
         clientId: optionalString(body.clientId, { max: 60 }) || null,
         fullName,
-        phone: optionalString(body.phone, { max: 60 }),
-        whatsapp: optionalString(body.whatsapp, { max: 60 }),
-        email: validateEmail(body.email),
+        phone: optionalString(body.phone, { max: 80 }),
+        whatsapp: optionalString(body.whatsapp, { max: 80 }),
+        email: optionalString(body.email, { max: 160 }),
         operationType,
         budgetMin: optionalNumber(body.budgetMin, 'Presupuesto mínimo'),
         budgetMax: optionalNumber(body.budgetMax, 'Presupuesto máximo'),
@@ -141,10 +141,10 @@ export async function handleInterested(ctx) {
       (cur) => ({
         ...cur,
         clientId: body.clientId !== undefined ? optionalString(body.clientId, { max: 60 }) || null : cur.clientId,
-        fullName: body.fullName !== undefined ? requireString(body.fullName, 'Nombre completo', { min: 2, max: 140 }) : cur.fullName,
-        phone: body.phone !== undefined ? optionalString(body.phone, { max: 60 }) : cur.phone,
-        whatsapp: body.whatsapp !== undefined ? optionalString(body.whatsapp, { max: 60 }) : cur.whatsapp,
-        email: body.email !== undefined ? validateEmail(body.email) : cur.email,
+        fullName: body.fullName !== undefined ? requireString(body.fullName, 'Nombre completo', { min: 1, max: 140 }) : cur.fullName,
+        phone: body.phone !== undefined ? optionalString(body.phone, { max: 80 }) : cur.phone,
+        whatsapp: body.whatsapp !== undefined ? optionalString(body.whatsapp, { max: 80 }) : cur.whatsapp,
+        email: body.email !== undefined ? optionalString(body.email, { max: 160 }) : cur.email,
         operationType: body.operationType ? requireEnum(body.operationType, ['venta', 'alquiler', 'ambas'], 'Tipo de operación') : cur.operationType,
         budgetMin: body.budgetMin !== undefined ? optionalNumber(body.budgetMin, 'Presupuesto mínimo') : cur.budgetMin,
         budgetMax: body.budgetMax !== undefined ? optionalNumber(body.budgetMax, 'Presupuesto máximo') : cur.budgetMax,

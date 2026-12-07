@@ -236,7 +236,7 @@ async function openInterestedModal(existing, onSaved) {
           </div>
           <div class="form-group">
             <label class="form-label">Correo electrónico</label>
-            <input class="form-input" name="email" type="email" value="${esc(i.email || '')}" />
+            <input class="form-input" name="email" type="text" value="${esc(i.email || '')}" />
           </div>
           <div class="form-group">
             <label class="form-label">Operación buscada</label>
