@@ -8,7 +8,7 @@ bucket_name = "inmobiliaria-data"
 preview_bucket_name = "inmobiliaria-data-preview"
 
 [vars]
-ENVIRONMENT = "development"
-ALLOWED_ORIGIN = "http://127.0.0.1:8788"
+ENVIRONMENT = "production"
+ALLOWED_ORIGIN = "https://molinaivanasistema.pages.dev"
 SESSION_TTL_HOURS = "24"
 

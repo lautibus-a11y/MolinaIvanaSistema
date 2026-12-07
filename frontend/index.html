@@ -17,6 +17,11 @@
   <div id="app"></div>
   <div id="modal-root" aria-live="polite"></div>
   <div id="toast-root" class="toast-container" aria-live="polite"></div>
+  <script>
+    if (!['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      window.__INMO_API_BASE__ = 'https://inmobiliaria-api.marigonz044.workers.dev';
+    }
+  </script>
   <script type="module" src="/assets/js/app.js"></script>
 </body>
 </html>
