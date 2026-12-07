@@ -3,6 +3,7 @@ import { can, store } from '../../core/store.js';
 import { buildWhatsAppUrl, esc, formatDate, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
+import { mountSearchableSelect } from '../../components/searchable-select.js';
 import { openClientModal } from '../clients/index.js';
 
 let calView = 'month'; // month | week | day
@@ -166,7 +167,7 @@ async function loadCalendarData(container, listOnly) {
                 : null;
 
               return `
-                <article class="visit-rich-card">
+                <article class="visit-rich-card status-${esc(v.status)}">
                   <div class="visit-rich-main" style="display:flex; gap:14px; align-items:flex-start; flex:1; min-width:0;">
                     ${
                       prop
@@ -421,20 +422,14 @@ async function openVisitModal(existing, onSaved) {
               ${(usersRes.items || []).map((u) => `<option value="${esc(u.id)}" ${(v.agentId || store.user?.id) === u.id ? 'selected' : ''}>${esc(u.fullName)}</option>`).join('')}
             </select>
           </div>
-          <div class="form-group">
+          <div class="form-group span-2">
             <label class="form-label">Propiedad asociada</label>
-            <select class="form-select" name="propertyId">
-              <option value="">Ninguna</option>
-              ${(propsRes.items || []).map((p) => `<option value="${esc(p.id)}" ${v.propertyId === p.id ? 'selected' : ''}>${esc(p.code)} — ${esc(p.title)}</option>`).join('')}
-            </select>
+            <div id="visit-prop-combo"></div>
           </div>
           <div class="form-group span-2">
             <label class="form-label">Cliente asociado</label>
             <div class="inline-field-action">
-              <select class="form-select" name="clientId" id="visit-client-select">
-                <option value="">Ninguno</option>
-                ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${v.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
-              </select>
+              <div id="visit-client-combo" class="combo-host"></div>
               ${
                 can('clients:write')
                   ? `<button type="button" class="btn btn-secondary" id="btn-visit-new-client" title="Crear nuevo cliente">${icons.plus} Nuevo</button>`
@@ -455,17 +450,47 @@ async function openVisitModal(existing, onSaved) {
       <button type="submit" form="visit-form" class="btn btn-primary">${existing ? 'Guardar cambios' : 'Programar'}</button>
     `,
     onMount: (overlay, close) => {
-      const clientSelect = overlay.querySelector('#visit-client-select');
+      const propItems = (propsRes.items || []).map((p) => ({
+        id: p.id,
+        label: `${p.code} — ${p.title}`,
+        sub: `${p.city || ''} · ${LABELS.propertyStatus[p.status] || p.status}`,
+        searchText: `${p.address || ''} ${p.city || ''}`,
+        thumbUrl: p.primaryPhotoId ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`) : null,
+      }));
+      mountSearchableSelect(overlay.querySelector('#visit-prop-combo'), {
+        name: 'propertyId',
+        items: propItems,
+        value: v.propertyId || '',
+        placeholder: 'Buscar propiedad por código, título o localidad...',
+        showThumbnail: true,
+      });
+
+      const clientItems = (clientsRes.items || []).map((c) => ({
+        id: c.id,
+        label: c.fullName,
+        sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        searchText: `${c.email || ''} ${c.phone || ''} ${c.whatsapp || ''}`,
+      }));
+      const clientCombo = mountSearchableSelect(overlay.querySelector('#visit-client-combo'), {
+        name: 'clientId',
+        items: clientItems,
+        value: v.clientId || '',
+        placeholder: 'Escribí para buscar cliente por nombre, DNI o teléfono...',
+      });
+
       overlay.querySelector('#btn-visit-new-client')?.addEventListener('click', () => {
         openClientModal(
           null,
           (created) => {
-            if (!created || !clientSelect) return;
-            const opt = document.createElement('option');
-            opt.value = created.id;
-            opt.textContent = created.fullName;
-            opt.selected = true;
-            clientSelect.appendChild(opt);
+            if (!created) return;
+            clientCombo.addItem(
+              {
+                id: created.id,
+                label: created.fullName,
+                sub: [created.dni ? `DNI ${created.dni}` : '', created.whatsapp || created.phone || ''].filter(Boolean).join(' · '),
+              },
+              true
+            );
           },
           { defaultRoles: ['comprador'] }
         );

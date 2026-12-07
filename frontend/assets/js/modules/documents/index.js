@@ -2,14 +2,16 @@ import { api, getApiUrl } from '../../core/api.js';
 import { can, store } from '../../core/store.js';
 import { esc, formatBytes, formatDate, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
+import { renderDocxToHtml } from '../../utils/docxPreview.js';
 import { confirmAction, emptyState, openModal, showToast } from '../../components/ui.js';
+import { mountSearchableSelect } from '../../components/searchable-select.js';
 
 export async function renderDocuments(container) {
   container.innerHTML = `
     <div class="page-header">
       <div>
         <h1>Documentación</h1>
-        <p>Creá documentos con editor integrado o subí archivos a Cloudflare R2 con previsualización</p>
+        <p>Creá documentos con editor estilo Word o subí archivos a Cloudflare R2 con vista previa</p>
       </div>
       ${
         can('documents:write')
@@ -145,18 +147,23 @@ async function loadDocuments(container) {
 }
 
 /**
- * Previsualización universal de documentos (imágenes, PDF, HTML/editor, TXT y archivos Office).
+ * Previsualización universal de documentos (imágenes, PDF, HTML, TXT y DOCX nativo sin librerías externas).
  */
 export async function openDocumentPreviewModal(doc, onUpdated = null) {
   const previewUrl = getApiUrl(`/api/documents/${doc.id}/preview`);
   const downloadUrl = getApiUrl(`/api/documents/${doc.id}/download`);
   const mime = doc.mimeType || '';
+  const isDocx =
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    /\.docx$/i.test(doc.filename || '');
 
   let bodyHtml = '';
   if (mime.startsWith('image/')) {
     bodyHtml = `<div style="text-align:center;"><img src="${esc(previewUrl)}" alt="${esc(doc.title)}" style="max-height:70vh; margin:0 auto; border-radius:8px;" /></div>`;
   } else if (mime === 'application/pdf' || mime === 'text/html') {
     bodyHtml = `<iframe id="doc-preview-iframe" class="doc-preview-frame" src="${esc(previewUrl)}" title="${esc(doc.title)}"></iframe>`;
+  } else if (isDocx) {
+    bodyHtml = `<div id="docx-preview-box" class="docx-preview-paper"><p class="text-muted">Renderizando documento Word...</p></div>`;
   } else if (mime === 'text/plain') {
     bodyHtml = `<pre id="doc-txt-preview" style="white-space:pre-wrap; background:#FAFAFA; padding:16px; border:1px solid var(--color-gray-border); border-radius:8px; max-height:65vh; overflow:auto; font-size:13px;">Cargando vista previa...</pre>`;
   } else {
@@ -164,7 +171,7 @@ export async function openDocumentPreviewModal(doc, onUpdated = null) {
       <div class="empty-state">
         <div class="text-muted">${icons.documents}</div>
         <h3>${esc(doc.title)}</h3>
-        <p>${esc(doc.filename)} (${formatBytes(doc.size)}) — Este formato de Office no se renderiza directo en el navegador; descargalo para abrirlo.</p>
+        <p>${esc(doc.filename)} (${formatBytes(doc.size)}) — Descargá el archivo para abrirlo en su aplicación correspondiente.</p>
         <a class="btn btn-primary" href="${esc(downloadUrl)}" target="_blank">${icons.download} Descargar archivo</a>
       </div>
     `;
@@ -176,12 +183,21 @@ export async function openDocumentPreviewModal(doc, onUpdated = null) {
     bodyHtml,
     footerHtml: `
       ${mime === 'text/html' && can('documents:write') && onUpdated ? `<button type="button" class="btn btn-secondary" id="btn-prev-edit">${icons.edit} Editar</button>` : ''}
-      ${mime === 'text/html' ? `<button type="button" class="btn btn-secondary" id="btn-prev-print">Imprimir / PDF</button>` : ''}
+      ${mime === 'text/html' || isDocx ? `<button type="button" class="btn btn-secondary" id="btn-prev-print">Imprimir / PDF</button>` : ''}
       <a class="btn btn-primary" href="${esc(downloadUrl)}" target="_blank">${icons.download} Descargar</a>
       <button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>
     `,
     onMount: async (overlay, close) => {
-      if (mime === 'text/plain') {
+      if (isDocx) {
+        const box = overlay.querySelector('#docx-preview-box');
+        try {
+          const res = await fetch(previewUrl, { credentials: 'include' });
+          const buf = await res.arrayBuffer();
+          box.innerHTML = await renderDocxToHtml(buf);
+        } catch (err) {
+          box.innerHTML = `<p class="form-error">No se pudo previsualizar este archivo Word (${esc(err.message)}). Podés descargarlo con el botón inferior.</p>`;
+        }
+      } else if (mime === 'text/plain') {
         try {
           const res = await fetch(previewUrl, { credentials: 'include' });
           overlay.querySelector('#doc-txt-preview').textContent = await res.text();
@@ -189,10 +205,22 @@ export async function openDocumentPreviewModal(doc, onUpdated = null) {
           overlay.querySelector('#doc-txt-preview').textContent = 'No se pudo cargar el contenido.';
         }
       }
+
       overlay.querySelector('#btn-prev-print')?.addEventListener('click', () => {
         const iframe = overlay.querySelector('#doc-preview-iframe');
-        if (iframe?.contentWindow) iframe.contentWindow.print();
+        if (iframe?.contentWindow) {
+          iframe.contentWindow.print();
+          return;
+        }
+        const docxBox = overlay.querySelector('#docx-preview-box');
+        if (docxBox) {
+          const w = window.open('', '_blank', 'width=820,height=700');
+          w.document.write(buildStandaloneHtmlDocument(doc.title, docxBox.innerHTML));
+          w.document.close();
+          w.print();
+        }
       });
+
       overlay.querySelector('#btn-prev-edit')?.addEventListener('click', () => {
         close();
         openWordEditorModal(doc, onUpdated);
@@ -208,9 +236,11 @@ function buildStandaloneHtmlDocument(title, innerHtml) {
   <meta charset="UTF-8" />
   <title>${esc(title)}</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #141414; max-width: 780px; margin: 32px auto; padding: 0 24px; line-height: 1.65; font-size: 14.5px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #141414; max-width: 780px; margin: 32px auto; padding: 0 24px; line-height: 1.7; font-size: 14.5px; }
     h1 { font-size: 22px; margin-bottom: 12px; border-bottom: 1px solid #E5E5E5; padding-bottom: 8px; }
     h2 { font-size: 17px; margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+    td, th { border: 1px solid #D4D4D4; padding: 6px 8px; }
     hr { border: none; border-top: 1px solid #E5E5E5; margin: 18px 0; }
     @media print { body { margin: 0; max-width: none; } }
   </style>
@@ -219,17 +249,50 @@ function buildStandaloneHtmlDocument(title, innerHtml) {
 </html>`;
 }
 
+const TEMPLATES = {
+  reserva: (agency) => `
+    <h1>RESERVA DE COMPRA / ALQUILER</h1>
+    <p><strong>${esc(agency)}</strong> — Fecha: ${new Date().toLocaleDateString('es-AR')}</p>
+    <p>En la ciudad de Buenos Aires, se recibe del Sr./Sra. ________________________ (DNI ____________) la suma de ________________________ en concepto de <strong>reserva ad referendum</strong> del propietario por el inmueble ubicado en ________________________.</p>
+    <h2>Condiciones acordadas</h2>
+    <ul><li>Precio ofrecido: ________________________</li><li>Plazo de validez de la reserva: ______ días hábiles.</li><li>Observaciones: ________________________</li></ul>
+    <hr/>
+    <p>Firma del interesado: ________________________ &nbsp;&nbsp;&nbsp; Firma de la inmobiliaria: ________________________</p>
+  `,
+  recibo: (agency) => `
+    <h1>RECIBO DE SEÑA / HONORARIOS</h1>
+    <p><strong>${esc(agency)}</strong> — Fecha: ${new Date().toLocaleDateString('es-AR')}</p>
+    <p>Recibí de ________________________ la cantidad de ________________________ en concepto de ________________________ correspondiente a la propiedad ________________________.</p>
+    <hr/>
+    <p>Firma y aclaración: ________________________</p>
+  `,
+  autorizacion: (agency) => `
+    <h1>AUTORIZACIÓN DE COMERCIALIZACIÓN</h1>
+    <p><strong>${esc(agency)}</strong> — Fecha: ${new Date().toLocaleDateString('es-AR')}</p>
+    <p>Por la presente autorizo a <strong>${esc(agency)}</strong> a ofrecer en venta/alquiler el inmueble de mi propiedad ubicado en ________________________ por el valor de ________________________.</p>
+    <h2>Honorarios y plazo</h2>
+    <ul><li>Plazo de vigencia: ______ días.</li><li>Comisión pactada: _____%</li></ul>
+    <hr/>
+    <p>Firma del propietario: ________________________ &nbsp;&nbsp;&nbsp; DNI: ________________</p>
+  `,
+};
+
 /**
- * Editor de documentos tipo Word (HTML5 contenteditable) persistido en Cloudflare R2.
+ * Editor de documentos estilo Word (hoja A4, fuentes, tamaños, color, tablas, plantillas) persistido en R2.
  */
-async function openWordEditorModal(existingDoc, onSaved) {
+export async function openWordEditorModal(
+  existingDoc,
+  onSaved,
+  { defaultPropertyId = '', defaultClientId = '' } = {}
+) {
   const [propsRes, clientsRes, opsRes] = await Promise.all([
     api.get('/api/properties?pageSize=100').catch(() => ({ items: [] })),
     api.get('/api/clients').catch(() => ({ items: [] })),
     api.get('/api/operations').catch(() => ({ items: [] })),
   ]);
 
-  let initialHtml = `<h1>${esc(store.agency?.name || 'Documento Inmobiliario')}</h1><p>Escribí aquí el contenido del contrato, reserva, recibo o informe...</p>`;
+  const agencyName = store.agency?.name || 'Inmobiliaria';
+  let initialHtml = `<h1>${esc(agencyName)}</h1><p>Escribí aquí el contenido del documento...</p>`;
   if (existingDoc) {
     try {
       const res = await fetch(getApiUrl(`/api/documents/${existingDoc.id}/preview`), { credentials: 'include' });
@@ -239,7 +302,11 @@ async function openWordEditorModal(existingDoc, onSaved) {
     } catch {}
   }
 
-  const d = existingDoc || { category: 'contrato' };
+  const d = existingDoc || {
+    category: 'contrato',
+    propertyId: defaultPropertyId,
+    clientId: defaultClientId,
+  };
 
   openModal({
     title: existingDoc ? `Editar documento — ${existingDoc.title}` : 'Crear documento',
@@ -258,18 +325,12 @@ async function openWordEditorModal(existingDoc, onSaved) {
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Propiedad</label>
-            <select class="form-select" name="propertyId">
-              <option value="">Ninguna</option>
-              ${(propsRes.items || []).map((p) => `<option value="${esc(p.id)}" ${d.propertyId === p.id ? 'selected' : ''}>${esc(p.code)} — ${esc(p.title)}</option>`).join('')}
-            </select>
+            <label class="form-label">Propiedad asociada</label>
+            <div id="word-prop-combo"></div>
           </div>
           <div class="form-group">
-            <label class="form-label">Cliente</label>
-            <select class="form-select" name="clientId">
-              <option value="">Ninguno</option>
-              ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${d.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
-            </select>
+            <label class="form-label">Cliente asociado</label>
+            <div id="word-client-combo"></div>
           </div>
           <div class="form-group">
             <label class="form-label">Operación</label>
@@ -284,21 +345,55 @@ async function openWordEditorModal(existingDoc, onSaved) {
           </div>
         </div>
 
-        <div class="doc-editor-toolbar" role="toolbar" aria-label="Formato de texto">
+        <div class="word-ribbon" role="toolbar" aria-label="Herramientas estilo Word">
+          <select id="word-template" title="Insertar plantilla rápida">
+            <option value="">Plantilla...</option>
+            <option value="reserva">Reserva</option>
+            <option value="recibo">Recibo</option>
+            <option value="autorizacion">Autorización</option>
+          </select>
+          <select id="word-font" title="Tipografía">
+            <option value="Inter, sans-serif">Sans-serif</option>
+            <option value="Georgia, serif">Serif (Formal)</option>
+            <option value="monospace">Monospace</option>
+          </select>
+          <select id="word-size" title="Tamaño">
+            <option value="3">Normal</option>
+            <option value="2">Pequeño</option>
+            <option value="4">Mediano</option>
+            <option value="5">Grande</option>
+            <option value="6">Título</option>
+          </select>
+          <span class="word-ribbon-sep"></span>
           <button type="button" class="doc-tool-btn" data-cmd="bold" title="Negrita"><b>B</b></button>
           <button type="button" class="doc-tool-btn" data-cmd="italic" title="Cursiva"><i>I</i></button>
           <button type="button" class="doc-tool-btn" data-cmd="underline" title="Subrayado"><u>U</u></button>
+          <button type="button" class="doc-tool-btn" data-cmd="strikeThrough" title="Tachado"><s>S</s></button>
+          <input type="color" id="word-color" title="Color de texto" value="#141414" style="width:28px; height:30px; border:1px solid var(--color-gray-border); border-radius:4px; padding:2px; background:#fff; cursor:pointer;" />
+          <span class="word-ribbon-sep"></span>
           <button type="button" class="doc-tool-btn" data-block="H1" title="Título principal">H1</button>
           <button type="button" class="doc-tool-btn" data-block="H2" title="Subtítulo">H2</button>
-          <button type="button" class="doc-tool-btn" data-block="P" title="Párrafo normal">P</button>
-          <button type="button" class="doc-tool-btn" data-cmd="insertUnorderedList" title="Lista con viñetas">• Lista</button>
-          <button type="button" class="doc-tool-btn" data-cmd="insertOrderedList" title="Lista numerada">1. Lista</button>
-          <button type="button" class="doc-tool-btn" data-cmd="justifyLeft" title="Alinear izquierda">Izq</button>
-          <button type="button" class="doc-tool-btn" data-cmd="justifyCenter" title="Centrar">Centro</button>
-          <button type="button" class="doc-tool-btn" data-cmd="justifyRight" title="Alinear derecha">Der</button>
+          <button type="button" class="doc-tool-btn" data-block="P" title="Párrafo">P</button>
+          <button type="button" class="doc-tool-btn" data-cmd="insertUnorderedList" title="Viñetas">• Lista</button>
+          <button type="button" class="doc-tool-btn" data-cmd="insertOrderedList" title="Numerada">1. Lista</button>
+          <span class="word-ribbon-sep"></span>
+          <button type="button" class="doc-tool-btn" data-cmd="justifyLeft" title="Izquierda">Izq</button>
+          <button type="button" class="doc-tool-btn" data-cmd="justifyCenter" title="Centrar">Cen</button>
+          <button type="button" class="doc-tool-btn" data-cmd="justifyRight" title="Derecha">Der</button>
+          <button type="button" class="doc-tool-btn" data-cmd="justifyFull" title="Justificar">Just</button>
+          <span class="word-ribbon-sep"></span>
+          <button type="button" class="doc-tool-btn" id="btn-insert-table" title="Insertar tabla">Tabla</button>
           <button type="button" class="doc-tool-btn" data-cmd="insertHorizontalRule" title="Línea divisoria">—</button>
+          <button type="button" class="doc-tool-btn" data-cmd="undo" title="Deshacer">↶</button>
+          <button type="button" class="doc-tool-btn" data-cmd="redo" title="Rehacer">↷</button>
         </div>
-        <div id="word-editor-sheet" class="doc-editor-sheet" contenteditable="true">${initialHtml}</div>
+        <div class="word-workspace">
+          <div id="word-editor-sheet" class="word-page" contenteditable="true">${initialHtml}</div>
+        </div>
+        <div class="word-statusbar">
+          <span id="word-count">0 palabras</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-word-print" style="height:24px; font-size:11.5px;">Imprimir / Guardar PDF</button>
+        </div>
         <div id="word-doc-err" class="form-error mt-2"></div>
       </form>
     `,
@@ -308,6 +403,84 @@ async function openWordEditorModal(existingDoc, onSaved) {
     `,
     onMount: (overlay, close) => {
       const sheet = overlay.querySelector('#word-editor-sheet');
+      const countEl = overlay.querySelector('#word-count');
+
+      const updateCount = () => {
+        const text = (sheet.innerText || '').trim();
+        const words = text ? text.split(/\s+/).length : 0;
+        countEl.textContent = `${words} palabras · ${text.length} caracteres`;
+      };
+      sheet.addEventListener('input', updateCount);
+      updateCount();
+
+      const propItems = (propsRes.items || []).map((p) => ({
+        id: p.id,
+        label: `${p.code} — ${p.title}`,
+        sub: p.city || '',
+        searchText: `${p.address || ''} ${p.city || ''}`,
+        thumbUrl: p.primaryPhotoId ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`) : null,
+      }));
+      mountSearchableSelect(overlay.querySelector('#word-prop-combo'), {
+        name: 'propertyId',
+        items: propItems,
+        value: d.propertyId || '',
+        placeholder: 'Buscar propiedad...',
+        showThumbnail: true,
+      });
+
+      const clientItems = (clientsRes.items || []).map((c) => ({
+        id: c.id,
+        label: c.fullName,
+        sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        searchText: `${c.email || ''} ${c.phone || ''}`,
+      }));
+      mountSearchableSelect(overlay.querySelector('#word-client-combo'), {
+        name: 'clientId',
+        items: clientItems,
+        value: d.clientId || '',
+        placeholder: 'Buscar cliente...',
+      });
+
+      overlay.querySelector('#word-template')?.addEventListener('change', (e) => {
+        const key = e.target.value;
+        if (key && TEMPLATES[key]) {
+          sheet.innerHTML = TEMPLATES[key](agencyName);
+          updateCount();
+        }
+        e.target.value = '';
+      });
+
+      overlay.querySelector('#word-font')?.addEventListener('change', (e) => {
+        sheet.focus();
+        document.execCommand('fontName', false, e.target.value);
+      });
+
+      overlay.querySelector('#word-size')?.addEventListener('change', (e) => {
+        sheet.focus();
+        document.execCommand('fontSize', false, e.target.value);
+      });
+
+      overlay.querySelector('#word-color')?.addEventListener('input', (e) => {
+        sheet.focus();
+        document.execCommand('foreColor', false, e.target.value);
+      });
+
+      overlay.querySelector('#btn-insert-table')?.addEventListener('click', () => {
+        sheet.focus();
+        document.execCommand(
+          'insertHTML',
+          false,
+          '<table><tr><th>Concepto</th><th>Detalle</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table><p></p>'
+        );
+      });
+
+      overlay.querySelector('#btn-word-print')?.addEventListener('click', () => {
+        const title = overlay.querySelector('[name="title"]').value || 'Documento';
+        const w = window.open('', '_blank', 'width=820,height=700');
+        w.document.write(buildStandaloneHtmlDocument(title, sheet.innerHTML));
+        w.document.close();
+        w.print();
+      });
 
       overlay.querySelectorAll('[data-cmd]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -367,7 +540,7 @@ async function openDocumentUploadModal(onSaved) {
       <form id="doc-form">
         <div class="form-grid">
           <div class="form-group span-2">
-            <label class="form-label">Archivo (PDF, imagen, Word, Excel — máx. 15 MB) *</label>
+            <label class="form-label">Archivo (PDF, DOCX, imagen, Excel, TXT — máx. 15 MB) *</label>
             <input class="form-input" type="file" name="file" required style="padding-top:6px;" />
           </div>
           <div class="form-group span-2">
@@ -386,17 +559,11 @@ async function openDocumentUploadModal(onSaved) {
           </div>
           <div class="form-group">
             <label class="form-label">Propiedad</label>
-            <select class="form-select" name="propertyId">
-              <option value="">Ninguna</option>
-              ${(propsRes.items || []).map((p) => `<option value="${esc(p.id)}">${esc(p.code)} — ${esc(p.title)}</option>`).join('')}
-            </select>
+            <div id="updoc-prop-combo"></div>
           </div>
           <div class="form-group">
             <label class="form-label">Cliente</label>
-            <select class="form-select" name="clientId">
-              <option value="">Ninguno</option>
-              ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}">${esc(c.fullName)}</option>`).join('')}
-            </select>
+            <div id="updoc-client-combo"></div>
           </div>
           <div class="form-group span-2">
             <label class="form-label">Operación</label>
@@ -414,6 +581,28 @@ async function openDocumentUploadModal(onSaved) {
       <button type="submit" form="doc-form" class="btn btn-primary">Subir archivo</button>
     `,
     onMount: (overlay, close) => {
+      mountSearchableSelect(overlay.querySelector('#updoc-prop-combo'), {
+        name: 'propertyId',
+        items: (propsRes.items || []).map((p) => ({
+          id: p.id,
+          label: `${p.code} — ${p.title}`,
+          sub: p.city || '',
+          thumbUrl: p.primaryPhotoId ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`) : null,
+        })),
+        placeholder: 'Buscar propiedad...',
+        showThumbnail: true,
+      });
+
+      mountSearchableSelect(overlay.querySelector('#updoc-client-combo'), {
+        name: 'clientId',
+        items: (clientsRes.items || []).map((c) => ({
+          id: c.id,
+          label: c.fullName,
+          sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        })),
+        placeholder: 'Buscar cliente...',
+      });
+
       overlay.querySelector('#doc-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);

@@ -90,24 +90,17 @@ function getExtFromMime(mime, filename) {
 async function validateStatusChange(repo, current, nextStatus, { forceReopen = false, reason = '' } = {}) {
   if (current.status === nextStatus) return;
 
-  // Regla: una propiedad vendida no debe volver a aparecer como disponible sin reapertura administrativa explícita
-  if (current.status === 'vendida' && nextStatus === 'disponible' && !forceReopen) {
+  // Regla: una propiedad vendida o alquilada puede volver a disponible confirmando la reapertura o indicando motivo
+  if (current.status === 'vendida' && nextStatus === 'disponible' && !forceReopen && !reason) {
     throw Errors.conflict(
-      'Una propiedad vendida no puede volver a estado disponible automáticamente. Indicá un motivo de reapertura si corresponde.'
+      'Esta propiedad figura como vendida. Confirmá la reapertura o indicá el motivo (ej. venta cancelada) para volverla a Disponible.'
     );
   }
 
-  // Regla: una propiedad alquilada no debe ofrecerse como disponible para alquiler mientras esté alquilada sin finalizar/reabrir
-  if (current.status === 'alquilada' && nextStatus === 'disponible' && !forceReopen) {
-    const ops = await repo.listEntity('operations');
-    const activeRent = ops.find(
-      (o) => o.propertyId === current.id && o.operationType === 'alquiler' && o.status === 'concretada'
+  if (current.status === 'alquilada' && nextStatus === 'disponible' && !forceReopen && !reason) {
+    throw Errors.conflict(
+      'Esta propiedad figura como alquilada. Confirmá la reapertura o indicá el motivo (ej. contrato finalizado/cancelado).'
     );
-    if (activeRent && !reason) {
-      throw Errors.conflict(
-        'Esta propiedad figura como alquilada. Confirmá la finalización del alquiler o indicá el motivo del cambio.'
-      );
-    }
   }
 
   // Regla: una propiedad reservada debe tener una operación o reserva relacionada

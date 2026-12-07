@@ -1,8 +1,9 @@
-import { api } from '../../core/api.js';
+import { api, getApiUrl } from '../../core/api.js';
 import { can, store } from '../../core/store.js';
 import { esc, formatDate, formatDateTime, formatMoney, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
+import { mountSearchableSelect } from '../../components/searchable-select.js';
 
 const STAGES = [
   'nuevo_contacto',
@@ -270,19 +271,11 @@ async function openOperationModal(existing, onSaved) {
         <div class="form-grid">
           <div class="form-group span-2">
             <label class="form-label">Propiedad *</label>
-            <select class="form-select" name="propertyId" required>
-              <option value="">Seleccioná una propiedad...</option>
-              ${props
-                .map((p) => `<option value="${esc(p.id)}">${esc(p.code)} — ${esc(p.title)} (${esc(LABELS.propertyStatus[p.status])})</option>`)
-                .join('')}
-            </select>
+            <div id="op-prop-combo"></div>
           </div>
           <div class="form-group">
             <label class="form-label">Cliente interesado *</label>
-            <select class="form-select" name="clientId" required>
-              <option value="">Seleccioná un cliente...</option>
-              ${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.fullName)}</option>`).join('')}
-            </select>
+            <div id="op-client-combo"></div>
           </div>
           <div class="form-group">
             <label class="form-label">Agente responsable</label>
@@ -337,13 +330,42 @@ async function openOperationModal(existing, onSaved) {
     `,
     onMount: (overlay, close) => {
       const form = overlay.querySelector('#op-form');
-      form.querySelector('[name="propertyId"]').addEventListener('change', (e) => {
-        const p = props.find((x) => x.id === e.target.value);
-        if (p) {
-          form.querySelector('[name="agreedPrice"]').value = p.price || 0;
-          form.querySelector('[name="currency"]').value = p.currency || 'USD';
-          if (p.operationType === 'alquiler') form.querySelector('[name="operationType"]').value = 'alquiler';
-        }
+
+      const propItems = props.map((p) => ({
+        id: p.id,
+        label: `${p.code} — ${p.title}`,
+        sub: `${formatMoney(p.price, p.currency)} · ${LABELS.propertyStatus[p.status] || p.status} · ${p.city || ''}`,
+        searchText: `${p.address || ''} ${p.city || ''}`,
+        thumbUrl: p.primaryPhotoId ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`) : null,
+        raw: p,
+      }));
+      mountSearchableSelect(overlay.querySelector('#op-prop-combo'), {
+        name: 'propertyId',
+        items: propItems,
+        placeholder: 'Escribí para buscar propiedad...',
+        required: true,
+        showThumbnail: true,
+        onChange: (sel) => {
+          const p = sel?.raw;
+          if (p) {
+            form.querySelector('[name="agreedPrice"]').value = p.price || 0;
+            form.querySelector('[name="currency"]').value = p.currency || 'USD';
+            if (p.operationType === 'alquiler') form.querySelector('[name="operationType"]').value = 'alquiler';
+          }
+        },
+      });
+
+      const clientItems = clients.map((c) => ({
+        id: c.id,
+        label: c.fullName,
+        sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        searchText: `${c.email || ''} ${c.phone || ''}`,
+      }));
+      mountSearchableSelect(overlay.querySelector('#op-client-combo'), {
+        name: 'clientId',
+        items: clientItems,
+        placeholder: 'Buscar cliente por nombre, DNI o teléfono...',
+        required: true,
       });
 
       form.addEventListener('submit', async (e) => {

@@ -3,6 +3,7 @@ import { can, store } from '../../core/store.js';
 import { esc, formatBytes, formatDate, formatDateTime, formatMoney, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, skeletonCards, statusBadge } from '../../components/ui.js';
+import { mountSearchableSelect } from '../../components/searchable-select.js';
 import {
   renderTabDocuments,
   renderTabGeneral,
@@ -272,6 +273,7 @@ function renderPropertyCard(p) {
 }
 
 function openQuickStatusModal(prop, onSaved) {
+  const isClosed = prop.status === 'vendida' || prop.status === 'alquilada';
   openModal({
     title: `Cambiar estado — ${prop.code}`,
     size: 'modal-sm',
@@ -286,9 +288,19 @@ function openQuickStatusModal(prop, onSaved) {
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Motivo / observación (opcional)</label>
-          <input class="form-input" name="reason" placeholder="Ej. Finalización de contrato o ajuste comercial" />
+          <label class="form-label">Motivo / observación ${isClosed ? '(recomendado al reabrir)' : '(opcional)'}</label>
+          <input class="form-input" name="reason" placeholder="Ej. Operación cancelada, vuelve a la venta" />
         </div>
+        ${
+          isClosed
+            ? `
+              <label class="checkbox-chip">
+                <input type="checkbox" name="forceReopen" checked />
+                Confirmar reapertura de propiedad ${esc(prop.status)}
+              </label>
+            `
+            : ''
+        }
         <div id="qs-err" class="form-error"></div>
       </form>
     `,
@@ -305,6 +317,7 @@ function openQuickStatusModal(prop, onSaved) {
           await api.patch(`/api/properties/${prop.id}/status`, {
             status: fd.get('status'),
             reason: fd.get('reason'),
+            forceReopen: Boolean(form.querySelector('[name="forceReopen"]')?.checked),
             expectedVersion: prop.version,
           });
           showToast('Estado comercial actualizado');
@@ -400,12 +413,7 @@ export async function openPropertyFormModal(existing, onSaved) {
           </div>
           <div class="form-group span-3">
             <label class="form-label">Propietario asociado</label>
-            <select class="form-select" name="ownerId">
-              <option value="">Sin asignar</option>
-              ${clients
-                .map((c) => `<option value="${esc(c.id)}" ${p.ownerId === c.id ? 'selected' : ''}>${esc(c.fullName)} ${c.dni ? `(DNI ${esc(c.dni)})` : ''}</option>`)
-                .join('')}
-            </select>
+            <div id="prop-form-owner-combo"></div>
           </div>
         </div>
 
@@ -497,6 +505,16 @@ export async function openPropertyFormModal(existing, onSaved) {
     `,
     onMount: (overlay, close) => {
       const form = overlay.querySelector('#property-form');
+      mountSearchableSelect(overlay.querySelector('#prop-form-owner-combo'), {
+        name: 'ownerId',
+        items: clients.map((c) => ({
+          id: c.id,
+          label: c.fullName,
+          sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        })),
+        value: p.ownerId || '',
+        placeholder: 'Escribí para buscar propietario por nombre, DNI o teléfono...',
+      });
       const fileInput = overlay.querySelector('#initial-photos');
       const previewEl = overlay.querySelector('#initial-preview');
 
@@ -605,6 +623,10 @@ export async function openPropertyFormModal(existing, onSaved) {
           garage: form.querySelector('[name="garage"]').checked,
           features: fd.get('features'),
           description: fd.get('description'),
+          forceReopen: Boolean(existing && (existing.status === 'vendida' || existing.status === 'alquilada') && fd.get('status') === 'disponible'),
+          statusReason: existing && (existing.status === 'vendida' || existing.status === 'alquilada') && fd.get('status') === 'disponible'
+            ? 'Reapertura desde edición de propiedad'
+            : '',
           expectedVersion: existing?.version,
         };
 

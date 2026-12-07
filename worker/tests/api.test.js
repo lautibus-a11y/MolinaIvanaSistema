@@ -272,6 +272,24 @@ test('Flujo integral: Acceso directo, CRUD, Reglas de negocio, Concurrencia, Med
   });
   assert.equal(r.status, 409);
 
+  // 7c. Reapertura controlada de propiedad vendida -> disponible con motivo/confirmación
+  r = await admin.req('PATCH', `/api/properties/${prop.id}/status`, {
+    body: { status: 'disponible' },
+  });
+  assert.equal(r.status, 409);
+
+  r = await admin.req('PATCH', `/api/properties/${prop.id}/status`, {
+    body: { status: 'disponible', forceReopen: true, reason: 'Venta cancelada por comprador' },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.item.status, 'disponible');
+
+  // Volverla a vendida para mantener consistencia con las aserciones siguientes del test
+  r = await admin.req('PATCH', `/api/properties/${prop.id}/status`, {
+    body: { status: 'vendida' },
+  });
+  assert.equal(r.status, 200);
+
   // 8. Integridad referencial: no se puede eliminar propiedad con operaciones ni cliente propietario
   r = await admin.req('DELETE', `/api/properties/${prop.id}`);
   assert.equal(r.status, 409);

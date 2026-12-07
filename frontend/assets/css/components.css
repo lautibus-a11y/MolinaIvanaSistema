@@ -243,9 +243,154 @@ input[type="time"].form-input {
   min-width: 0;
 }
 
-.inline-field-action .form-select {
+.inline-field-action .form-select,
+.inline-field-action .combo-host {
   flex: 1;
   min-width: 0;
+}
+
+/* Searchable Combobox */
+.combo-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.combo-input-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.combo-search {
+  padding-right: 34px;
+}
+
+.combo-clear {
+  position: absolute;
+  right: 6px;
+  background: transparent;
+  border: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.combo-clear:hover {
+  background: var(--color-gray-light);
+  color: var(--text-primary);
+}
+
+.combo-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.combo-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 230px;
+  overflow-y: auto;
+  background: var(--color-white);
+  border: 1px solid var(--color-gray-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  z-index: 90;
+}
+
+.combo-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border-bottom: 1px solid #F3F3F3;
+}
+
+.combo-option:last-child {
+  border-bottom: none;
+}
+
+.combo-option:hover,
+.combo-option.selected {
+  background: var(--color-gray-light);
+}
+
+.combo-opt-thumb,
+.combo-preview-thumb {
+  width: 44px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-gray-light);
+  border: 1px solid var(--color-gray-border);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.combo-opt-thumb img,
+.combo-preview-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.combo-opt-thumb svg,
+.combo-preview-thumb svg {
+  width: 16px;
+  height: 16px;
+  opacity: 0.5;
+}
+
+.combo-opt-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.combo-opt-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.combo-opt-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.combo-empty {
+  padding: 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.combo-selected-preview {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-gray-border);
+  border-radius: var(--radius-md);
+  background: #FAFAFA;
+  align-items: center;
+  gap: 10px;
 }
 
 .form-textarea {

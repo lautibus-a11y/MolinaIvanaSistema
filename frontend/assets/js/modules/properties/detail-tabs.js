@@ -3,8 +3,9 @@ import { can, store } from '../../core/store.js';
 import { buildWhatsAppUrl, esc, formatBytes, formatDate, formatDateTime, formatMoney, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
+import { mountSearchableSelect } from '../../components/searchable-select.js';
 import { openClientModal } from '../clients/index.js';
-import { openDocumentPreviewModal } from '../documents/index.js';
+import { openDocumentPreviewModal, openWordEditorModal } from '../documents/index.js';
 
 function photoUrl(propId, mediaId) {
   return getApiUrl(`/api/properties/${propId}/media/${mediaId}`);
@@ -109,10 +110,7 @@ async function openQuickOperationModal(prop, onSaved) {
         <div class="form-grid">
           <div class="form-group span-2">
             <label class="form-label">Cliente interesado *</label>
-            <select class="form-select" name="clientId" required>
-              <option value="">Seleccioná un cliente...</option>
-              ${clients.map((c) => `<option value="${esc(c.id)}">${esc(c.fullName)}${c.dni ? ` (DNI ${esc(c.dni)})` : ''}</option>`).join('')}
-            </select>
+            <div id="prop-qop-client-combo"></div>
           </div>
           <div class="form-group">
             <label class="form-label">Tipo de operación</label>
@@ -162,6 +160,17 @@ async function openQuickOperationModal(prop, onSaved) {
       <button type="submit" form="prop-quick-op-form" class="btn btn-primary">Crear operación</button>
     `,
     onMount: (overlay, close) => {
+      mountSearchableSelect(overlay.querySelector('#prop-qop-client-combo'), {
+        name: 'clientId',
+        items: clients.map((c) => ({
+          id: c.id,
+          label: c.fullName,
+          sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        })),
+        placeholder: 'Escribí para buscar cliente...',
+        required: true,
+      });
+
       overlay.querySelector('#prop-quick-op-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -213,15 +222,8 @@ export async function renderTabOwner(root, prop, owner, reload) {
               ? `
                 <div class="flex gap-2" style="flex-wrap:wrap; align-items:flex-end;">
                   <div class="form-group" style="flex:1; min-width:240px;">
-                    <label class="form-label">Seleccionar cliente existente</label>
-                    <select class="form-select" id="select-existing-owner">
-                      <option value="">Elegí un cliente...</option>
-                      ${clients
-                        .map(
-                          (c) => `<option value="${esc(c.id)}">${esc(c.fullName)}${c.dni ? ` — DNI ${esc(c.dni)}` : ''}</option>`
-                        )
-                        .join('')}
-                    </select>
+                    <label class="form-label">Buscar y seleccionar cliente existente</label>
+                    <div id="owner-existing-combo"></div>
                   </div>
                   <button class="btn btn-secondary" id="btn-assign-owner" style="height:38px;">Asignar propietario</button>
                 </div>
@@ -270,8 +272,22 @@ export async function renderTabOwner(root, prop, owner, reload) {
     `;
   }
 
+  let ownerCombo = null;
+  const ownerComboHost = root.querySelector('#owner-existing-combo');
+  if (ownerComboHost) {
+    ownerCombo = mountSearchableSelect(ownerComboHost, {
+      name: 'ownerIdSelect',
+      items: clients.map((c) => ({
+        id: c.id,
+        label: c.fullName,
+        sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+      })),
+      placeholder: 'Escribí nombre, DNI o teléfono del cliente...',
+    });
+  }
+
   root.querySelector('#btn-assign-owner')?.addEventListener('click', async () => {
-    const ownerId = root.querySelector('#select-existing-owner')?.value;
+    const ownerId = ownerCombo?.getValue();
     if (!ownerId) {
       showToast('Seleccioná un cliente para asignar', 'warning');
       return;
@@ -734,7 +750,7 @@ export async function renderTabVisits(root, prop, list, reload) {
             ${list
               .map(
                 (v) => `
-                  <article class="visit-card">
+                  <article class="visit-card status-${esc(v.status)}">
                     <div class="visit-card-top">
                       <span class="visit-datetime-pill">${formatDate(v.date)} · ${esc(v.startTime)}–${esc(v.endTime)} hs</span>
                       ${statusBadge(v.status, LABELS.visitStatus)}
@@ -848,10 +864,7 @@ async function openPropertyVisitModal(prop, existing, onSaved) {
           <div class="form-group span-2">
             <label class="form-label">Cliente</label>
             <div class="inline-field-action">
-              <select class="form-select" name="clientId" id="prop-vis-client-select">
-                <option value="">Sin especificar</option>
-                ${(clientsRes.items || []).map((c) => `<option value="${esc(c.id)}" ${v.clientId === c.id ? 'selected' : ''}>${esc(c.fullName)}</option>`).join('')}
-              </select>
+              <div id="prop-vis-client-combo" class="combo-host"></div>
               ${
                 can('clients:write')
                   ? `<button type="button" class="btn btn-secondary" id="btn-prop-vis-new-client" title="Crear nuevo cliente">${icons.plus} Nuevo</button>`
@@ -878,17 +891,29 @@ async function openPropertyVisitModal(prop, existing, onSaved) {
       <button type="submit" form="prop-vis-form" class="btn btn-primary">${existing ? 'Guardar cambios' : 'Programar visita'}</button>
     `,
     onMount: (overlay, close) => {
-      const clientSelect = overlay.querySelector('#prop-vis-client-select');
+      const clientCombo = mountSearchableSelect(overlay.querySelector('#prop-vis-client-combo'), {
+        name: 'clientId',
+        items: (clientsRes.items || []).map((c) => ({
+          id: c.id,
+          label: c.fullName,
+          sub: [c.dni ? `DNI ${c.dni}` : '', c.whatsapp || c.phone || ''].filter(Boolean).join(' · '),
+        })),
+        value: v.clientId || '',
+        placeholder: 'Escribí para buscar cliente...',
+      });
       overlay.querySelector('#btn-prop-vis-new-client')?.addEventListener('click', () => {
         openClientModal(
           null,
           (created) => {
-            if (!created || !clientSelect) return;
-            const opt = document.createElement('option');
-            opt.value = created.id;
-            opt.textContent = created.fullName;
-            opt.selected = true;
-            clientSelect.appendChild(opt);
+            if (!created) return;
+            clientCombo.addItem(
+              {
+                id: created.id,
+                label: created.fullName,
+                sub: [created.dni ? `DNI ${created.dni}` : '', created.whatsapp || created.phone || ''].filter(Boolean).join(' · '),
+              },
+              true
+            );
           },
           { defaultRoles: ['comprador'] }
         );
@@ -935,7 +960,10 @@ export function renderTabDocuments(root, prop, list, reload) {
         ? `
           <div class="toolbar justify-between">
             <span class="text-sm text-muted">Escrituras, planos, impuestos, contratos y reservas de ${esc(prop.code)}.</span>
-            <button class="btn btn-primary btn-sm" id="btn-new-prop-doc">${icons.upload} Subir documento</button>
+            <div class="flex gap-2">
+              <button class="btn btn-secondary btn-sm" id="btn-create-prop-doc">${icons.edit} Crear documento</button>
+              <button class="btn btn-primary btn-sm" id="btn-new-prop-doc">${icons.upload} Subir archivo</button>
+            </div>
           </div>
         `
         : ''
@@ -986,6 +1014,13 @@ export function renderTabDocuments(root, prop, list, reload) {
           })
     }
   `;
+
+  root.querySelector('#btn-create-prop-doc')?.addEventListener('click', () => {
+    openWordEditorModal(null, reload, {
+      defaultPropertyId: prop.id,
+      defaultClientId: prop.ownerId || '',
+    });
+  });
 
   root.querySelector('#btn-new-prop-doc')?.addEventListener('click', () => {
     openModal({
