@@ -98,7 +98,7 @@ export async function renderDashboard(container) {
             ${
               data.recentProperties.length
                 ? `
-                  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px;">
+                  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px;">
                     ${data.recentProperties
                       .map((p) => {
                         const imgUrl = p.primaryPhotoId ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`) : null;

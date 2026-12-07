@@ -711,13 +711,32 @@ async function renderPropertyDetail(container, propertyId, initialTab = 'general
       <div id="prop-tab-content"></div>
     `;
 
+    const tabsEl = container.querySelector('.tabs');
     const tabRoot = container.querySelector('#prop-tab-content');
 
-    const showTab = async (tabKey) => {
+    const centerActiveTab = (btn, smooth = true) => {
+      if (!tabsEl || !btn) return;
+      const prevBtn = btn.previousElementSibling;
+      let targetLeft = btn.offsetLeft - (tabsEl.clientWidth - btn.offsetWidth) / 2;
+      // Garantizar que si hay una pestaña a la izquierda, se vea cómodamente junto a la activa centrada
+      if (prevBtn) {
+        const minLeftToShowPrev = Math.max(0, prevBtn.offsetLeft - 12);
+        const maxLeftToShowNext = btn.offsetLeft + btn.offsetWidth + 48 - tabsEl.clientWidth;
+        targetLeft = Math.max(Math.min(targetLeft, minLeftToShowPrev), maxLeftToShowNext, 0);
+      }
+      tabsEl.scrollTo({ left: Math.max(0, targetLeft), behavior: smooth ? 'smooth' : 'auto' });
+    };
+
+    const showTab = async (tabKey, smoothScroll = true) => {
       currentTab = tabKey;
+      let activeBtn = null;
       container.querySelectorAll('[data-tab]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.tab === tabKey);
+        const isActive = b.dataset.tab === tabKey;
+        b.classList.toggle('active', isActive);
+        if (isActive) activeBtn = b;
       });
+      centerActiveTab(activeBtn, smoothScroll);
+
       if (tabKey === 'general') renderTabGeneral(tabRoot, prop, primaryPhoto, related, loadAndRender);
       else if (tabKey === 'multimedia') renderTabMultimedia(tabRoot, prop, loadAndRender);
       else if (tabKey === 'owner') await renderTabOwner(tabRoot, prop, related.owner, loadAndRender);
@@ -734,10 +753,10 @@ async function renderPropertyDetail(container, propertyId, initialTab = 'general
       openQuickStatusModal(prop, loadAndRender);
     });
     container.querySelectorAll('[data-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => showTab(btn.dataset.tab));
+      btn.addEventListener('click', () => showTab(btn.dataset.tab, true));
     });
 
-    await showTab(currentTab);
+    await showTab(currentTab, false);
   };
 
   await loadAndRender();

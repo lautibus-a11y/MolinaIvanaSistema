@@ -2,6 +2,8 @@
 .app-shell {
   display: flex;
   min-height: 100vh;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* Sidebar */
@@ -27,6 +29,26 @@
   align-items: center;
   gap: var(--space-3);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sidebar-close {
+  display: none;
+  margin-left: auto;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-md);
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-white);
+  flex-shrink: 0;
+}
+
+.sidebar-close svg {
+  width: 18px;
+  height: 18px;
+  display: block;
 }
 
 .brand-mark {
@@ -134,6 +156,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .topbar {
@@ -159,14 +183,27 @@
 
 .menu-toggle {
   display: none;
-  background: transparent;
+  background: var(--color-white);
   border: 1px solid var(--color-gray-border);
   border-radius: var(--radius-md);
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   align-items: center;
   justify-content: center;
   color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.menu-toggle svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.menu-toggle:active {
+  background: var(--color-gray-light);
 }
 
 .topbar-title {
@@ -299,9 +336,13 @@
 @media (max-width: 1024px) {
   .sidebar {
     transform: translateX(-100%);
+    width: min(280px, 84vw);
   }
   .sidebar.open {
     transform: translateX(0);
+  }
+  .sidebar-close {
+    display: inline-flex;
   }
   .sidebar-backdrop.open {
     display: block;
@@ -321,11 +362,41 @@
 }
 
 @media (max-width: 640px) {
+  .topbar {
+    height: 56px;
+    padding: 0 12px;
+  }
+  .topbar-title {
+    font-size: 15px;
+  }
+  .user-pill {
+    padding: 4px;
+    border-radius: var(--radius-md);
+  }
   .user-meta {
     display: none;
   }
+  .page-content {
+    padding: 12px 12px max(24px, env(safe-area-inset-bottom));
+  }
+  .page-header {
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
   .page-header h1 {
-    font-size: 19px;
+    font-size: 18px;
+  }
+  .page-header > .btn,
+  .page-header > .flex {
+    width: 100%;
+  }
+  .page-header > .flex .btn {
+    flex: 1;
+  }
+  .nav-item {
+    padding: 11px var(--space-3);
+    font-size: 14.5px;
   }
 }
 

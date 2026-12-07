@@ -150,6 +150,7 @@ function renderShell() {
             <div class="brand-name truncate">${esc(store.agency?.name || 'Inmobiliaria')}</div>
             <div class="brand-sub">Gestión Integral</div>
           </div>
+          <button class="sidebar-close" id="sidebar-close" type="button" aria-label="Cerrar menú">${icons.close}</button>
         </div>
         <nav class="sidebar-nav">${navHtml}</nav>
         <div class="sidebar-footer">
@@ -184,12 +185,15 @@ function renderShell() {
   const closeMenu = () => {
     sidebar.classList.remove('open');
     backdrop.classList.remove('open');
+    document.body.style.overflow = '';
   };
 
   document.getElementById('menu-toggle').addEventListener('click', () => {
-    sidebar.classList.toggle('open');
-    backdrop.classList.toggle('open');
+    const isOpen = sidebar.classList.toggle('open');
+    backdrop.classList.toggle('open', isOpen);
+    document.body.style.overflow = isOpen ? 'hidden' : '';
   });
+  document.getElementById('sidebar-close')?.addEventListener('click', closeMenu);
   backdrop.addEventListener('click', closeMenu);
   sidebar.querySelectorAll('.nav-item').forEach((a) => a.addEventListener('click', closeMenu));
 }
