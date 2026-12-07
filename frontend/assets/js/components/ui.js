@@ -4,7 +4,7 @@ import { icons } from '../utils/icons.js';
 /**
  * Toast notifications
  */
-export function showToast(message, type = 'info') {
+export function showToast(message, type = 'success') {
   const root = document.getElementById('toast-root');
   if (!root) return;
   const el = document.createElement('div');
@@ -13,7 +13,7 @@ export function showToast(message, type = 'info') {
   root.appendChild(el);
   setTimeout(() => {
     el.remove();
-  }, 4200);
+  }, 3600);
 }
 
 /**
@@ -55,6 +55,49 @@ export function openModal({ title, bodyHtml, footerHtml = '', size = '', onMount
   document.addEventListener('keydown', onEsc);
 
   root.appendChild(overlay);
+
+  // Protección global contra doble clic y estado "Guardando..." en cualquier formulario de modal
+  overlay.querySelectorAll('form').forEach((form) => {
+    const submitBtn =
+      overlay.querySelector(`button[type="submit"][form="${form.id}"]`) ||
+      form.querySelector('button[type="submit"]');
+    const originalText = submitBtn ? submitBtn.textContent : '';
+
+    const unlock = () => {
+      form.dataset.submitting = '';
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+      }
+    };
+
+    // Si aparece un error de validación en .form-error, rehabilitar el botón automáticamente
+    const errEl = form.querySelector('.form-error');
+    if (errEl) {
+      const obs = new MutationObserver(() => {
+        if (errEl.textContent.trim()) unlock();
+      });
+      obs.observe(errEl, { childList: true, characterData: true, subtree: true });
+    }
+
+    form.addEventListener(
+      'submit',
+      (e) => {
+        if (form.dataset.submitting === '1') {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+        form.dataset.submitting = '1';
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Guardando...';
+        }
+      },
+      true
+    );
+  });
+
   if (onMount) onMount(overlay, close);
   return { overlay, close };
 }

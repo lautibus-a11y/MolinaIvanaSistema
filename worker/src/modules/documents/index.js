@@ -15,6 +15,7 @@ const ALLOWED_DOC_MIMES = new Set([
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'text/plain',
+  'text/html',
 ]);
 const MAX_DOC_BYTES = 15 * 1024 * 1024; // 15 MB
 
@@ -38,6 +39,7 @@ export async function handleDocuments(ctx) {
   const { request, url, repo, path, method, corsHeaders, auth } = ctx;
   const idMatch = path.match(/^\/api\/documents\/([^/]+)$/);
   const downloadMatch = path.match(/^\/api\/documents\/([^/]+)\/download$/);
+  const previewMatch = path.match(/^\/api\/documents\/([^/]+)\/preview$/);
 
   // GET /api/documents
   if (path === '/api/documents' && method === 'GET') {
@@ -63,6 +65,66 @@ export async function handleDocuments(ctx) {
 
     items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     return jsonResponse({ items }, 200, corsHeaders);
+  }
+
+  // GET /api/documents/:id/preview — previsualización inline (PDF, imágenes, HTML, TXT)
+  if (previewMatch && method === 'GET') {
+    await requirePermission(repo, auth.user, 'documents:read');
+    const doc = await repo.getEntity('documents', previewMatch[1]);
+    if (!doc) throw Errors.notFound('Documento no encontrado');
+    const obj = await repo.getBinary(doc.key);
+    if (!obj) throw Errors.notFound('Archivo físico no encontrado en R2');
+
+    const headers = {
+      ...corsHeaders,
+      'Content-Type': doc.mimeType || 'application/octet-stream',
+      'Content-Disposition': `inline; filename="${doc.filename}"`,
+      'Cache-Control': 'private, max-age=300',
+    };
+    // Permitir incrustar en <iframe> desde el frontend (Pages / localhost)
+    delete headers['X-Frame-Options'];
+    return new Response(obj.body, { status: 200, headers });
+  }
+
+  // PUT /api/documents/:id — actualizar contenido/metadatos de documento creado en el editor
+  if (idMatch && method === 'PUT') {
+    await requirePermission(repo, auth.user, 'documents:write');
+    const id = idMatch[1];
+    const doc = await repo.getEntity('documents', id);
+    if (!doc) throw Errors.notFound('Documento no encontrado');
+
+    const formData = await request.formData();
+    const file = formData.get('file');
+    let nextSize = doc.size;
+    if (file && typeof file.arrayBuffer === 'function') {
+      if (!ALLOWED_DOC_MIMES.has(file.type)) {
+        throw Errors.unprocessable(`Tipo de archivo no permitido (${file.type || 'desconocido'})`);
+      }
+      if (file.size > MAX_DOC_BYTES) {
+        throw Errors.payloadTooLarge('El documento supera el tamaño máximo permitido de 15 MB');
+      }
+      const buffer = await file.arrayBuffer();
+      await repo.putBinary(doc.key, buffer, file.type, { documentId: id });
+      nextSize = file.size;
+    }
+
+    const updated = await repo.updateEntity(
+      'documents',
+      id,
+      (cur) => ({
+        ...cur,
+        title: formData.get('title') ? requireString(String(formData.get('title')), 'Título', { min: 2, max: 180 }) : cur.title,
+        category: formData.get('category') ? requireEnum(String(formData.get('category')), DOC_CATEGORIES, 'Categoría') : cur.category,
+        propertyId: formData.has('propertyId') ? optionalString(formData.get('propertyId'), { max: 60 }) || null : cur.propertyId,
+        clientId: formData.has('clientId') ? optionalString(formData.get('clientId'), { max: 60 }) || null : cur.clientId,
+        operationId: formData.has('operationId') ? optionalString(formData.get('operationId'), { max: 60 }) || null : cur.operationId,
+        expirationDate: formData.has('expirationDate') ? optionalString(formData.get('expirationDate'), { max: 20 }) || null : cur.expirationDate,
+        size: nextSize,
+      }),
+      { summaryBuilder: docSummary }
+    );
+
+    return jsonResponse({ item: updated }, 200, corsHeaders);
   }
 
   // GET /api/documents/:id/download

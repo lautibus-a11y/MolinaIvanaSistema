@@ -2,6 +2,7 @@ import {
   applyBootstrapData,
   clearDetailCache,
   getCachedDetail,
+  patchLocalMutation,
   resolveFromLocalStore,
   setCachedDetail,
 } from './localStore.js';
@@ -94,10 +95,13 @@ export async function apiRequest(path, { method = 'GET', body = null, isFormData
     return structuredClone(data);
   }
 
-  // Escritura real en Worker -> R2 + sincronización inmediata del store local
+  // Escritura real en Worker -> R2 + actualización inmediata en memoria (0 ms, sin bloquear en /api/bootstrap)
   const result = await rawFetch(path, { method: upper, body, isFormData });
-  clearDetailCache();
-  await hydrateBootstrap();
+  const fullyPatched = patchLocalMutation(upper, path, result);
+  if (!fullyPatched) {
+    // Refresco en segundo plano cuando la operación puede afectar otras entidades (ej. Operaciones -> Propiedad)
+    hydrateBootstrap().catch(() => {});
+  }
   return result;
 }
 
@@ -108,4 +112,5 @@ export const api = {
   patch: (path, body) => apiRequest(path, { method: 'PATCH', body }),
   delete: (path) => apiRequest(path, { method: 'DELETE' }),
   upload: (path, formData) => apiRequest(path, { method: 'POST', body: formData, isFormData: true }),
+  uploadPut: (path, formData) => apiRequest(path, { method: 'PUT', body: formData, isFormData: true }),
 };

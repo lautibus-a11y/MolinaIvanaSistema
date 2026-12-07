@@ -58,6 +58,76 @@ export function clearDetailCache() {
 }
 
 /**
+ * Actualiza el store local en 0 ms tras una escritura exitosa sin bloquear en /api/bootstrap.
+ * Devuelve true si pudo aplicarse localmente; false si conviene re-hidratar completo.
+ */
+export function patchLocalMutation(method, rawPath, result) {
+  if (!hydrated) return false;
+  const pathname = new URL(rawPath, 'http://local.app').pathname.replace(/\/+$/, '');
+  const parts = pathname.split('/').filter(Boolean); // ['api', entity, id?, ...]
+  if (parts[0] !== 'api') return false;
+  const entity = parts[1];
+  const id = parts[2];
+
+  if (!Object.prototype.hasOwnProperty.call(entities, entity)) {
+    return false;
+  }
+
+  detailCache.clear();
+
+  if (method === 'DELETE' && id && parts.length === 3) {
+    entities[entity] = entities[entity].filter((item) => item.id !== id);
+    return true;
+  }
+
+  const item = result?.item;
+  if (!item || !item.id) return false;
+
+  // Para propiedades, mantener el formato liviano del índice (con primaryPhotoId y photoCount)
+  let entry = item;
+  if (entity === 'properties') {
+    const photos = Array.isArray(item.photos) ? item.photos : [];
+    const primary = photos.find((ph) => ph.isPrimary) || photos[0] || null;
+    entry = {
+      id: item.id,
+      code: item.code,
+      title: item.title,
+      type: item.type,
+      operationType: item.operationType,
+      price: item.price,
+      currency: item.currency,
+      rentPrice: item.rentPrice ?? null,
+      rentCurrency: item.rentCurrency || 'ARS',
+      address: item.address,
+      city: item.city,
+      province: item.province,
+      totalArea: item.totalArea,
+      coveredArea: item.coveredArea,
+      rooms: item.rooms,
+      bedrooms: item.bedrooms,
+      bathrooms: item.bathrooms,
+      garage: Boolean(item.garage),
+      ownerId: item.ownerId || null,
+      agentId: item.agentId || null,
+      status: item.status,
+      primaryPhotoId: primary ? primary.id : null,
+      photoCount: photos.length,
+      version: item.version,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    };
+  }
+
+  const list = entities[entity];
+  const idx = list.findIndex((x) => x.id === entry.id);
+  if (idx >= 0) list[idx] = entry;
+  else list.unshift(entry);
+
+  // Operaciones pueden sincronizar el estado de una propiedad en el backend -> refresco en segundo plano
+  return entity !== 'operations';
+}
+
+/**
  * Resuelve consultas GET de lectura pura desde memoria en 0 ms.
  * Devuelve undefined si la ruta debe ir al Worker (ej. /api/settings o detalles no cacheados).
  */

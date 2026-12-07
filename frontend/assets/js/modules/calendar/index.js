@@ -1,6 +1,6 @@
-import { api } from '../../core/api.js';
+import { api, getApiUrl } from '../../core/api.js';
 import { can, store } from '../../core/store.js';
-import { esc, formatDate, LABELS } from '../../utils/format.js';
+import { buildWhatsAppUrl, esc, formatDate, LABELS } from '../../utils/format.js';
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
 import { openClientModal } from '../clients/index.js';
@@ -97,80 +97,161 @@ async function loadCalendarData(container, listOnly) {
   const userMap = new Map((usersRes.items || []).map((u) => [u.id, u]));
 
   if (listOnly) {
-    if (!items.length) {
-      body.innerHTML = emptyState({
-        title: 'Sin visitas registradas',
-        description: 'Programá visitas asociando propiedad, cliente y agente responsable.',
-      });
-      return;
-    }
+    const todayStr = isoDate(new Date());
+    const todayCount = items.filter((v) => v.date === todayStr && v.status === 'programada').length;
+    const upcomingCount = items.filter((v) => v.date >= todayStr && v.status === 'programada').length;
+    const doneCount = items.filter((v) => v.status === 'realizada').length;
+
     body.innerHTML = `
-      <div class="card table-wrap desktop-only">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Fecha y hora</th>
-              <th>Evento / Visita</th>
-              <th>Propiedad</th>
-              <th>Cliente</th>
-              <th>Responsable</th>
-              <th>Estado</th>
-              <th style="text-align:right;">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${items
-              .map(
-                (v) => `
-                  <tr>
-                    <td class="font-mono text-sm" style="white-space:nowrap;">${formatDate(v.date)} · ${esc(v.startTime)}${v.endTime ? ` - ${esc(v.endTime)}` : ''}</td>
-                    <td class="font-semibold">${esc(v.title)}</td>
-                    <td>${esc(propMap.get(v.propertyId)?.code || '—')}</td>
-                    <td>${esc(clientMap.get(v.clientId)?.fullName || '—')}</td>
-                    <td class="text-sm text-muted">${esc(userMap.get(v.agentId)?.fullName || '—')}</td>
-                    <td>${statusBadge(v.status, LABELS.visitStatus)}</td>
-                    <td style="text-align:right; white-space:nowrap;">
-                      ${can('visits:write') ? `<button class="btn btn-ghost btn-icon" data-edit-vis="${esc(v.id)}">${icons.edit}</button>` : ''}
-                      ${can('visits:delete') ? `<button class="btn btn-ghost btn-icon" data-del-vis="${esc(v.id)}">${icons.trash}</button>` : ''}
-                    </td>
-                  </tr>
-                `
-              )
-              .join('')}
-          </tbody>
-        </table>
+      <div class="kpi-grid" style="margin-bottom:16px;">
+        <div class="kpi-card dark"><span class="kpi-label">Visitas hoy</span><span class="kpi-value">${todayCount}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Próximas</span><span class="kpi-value">${upcomingCount}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Realizadas</span><span class="kpi-value">${doneCount}</span></div>
+        <div class="kpi-card"><span class="kpi-label">Total agenda</span><span class="kpi-value">${items.length}</span></div>
       </div>
 
-      <div class="visit-card-list mobile-only">
-        ${items
-          .map((v) => {
-            const prop = propMap.get(v.propertyId);
-            const cli = clientMap.get(v.clientId);
-            const ag = userMap.get(v.agentId);
-            return `
-              <article class="visit-card">
-                <div class="visit-card-top">
-                  <span class="visit-datetime-pill">${formatDate(v.date)} · ${esc(v.startTime)}${v.endTime ? `–${esc(v.endTime)}` : ''} hs</span>
-                  ${statusBadge(v.status, LABELS.visitStatus)}
-                </div>
-                <div class="font-semibold" style="font-size:14.5px;">${esc(v.title)}</div>
-                <div class="visit-card-meta">
-                  <div><span class="text-xs text-muted">Propiedad</span><div class="truncate font-medium">${esc(prop ? `${prop.code} · ${prop.title}` : '—')}</div></div>
-                  <div><span class="text-xs text-muted">Cliente</span><div class="truncate font-medium">${esc(cli?.fullName || '—')}</div></div>
-                  <div><span class="text-xs text-muted">Responsable</span><div class="truncate">${esc(ag?.fullName || '—')}</div></div>
-                  <div><span class="text-xs text-muted">Tipo</span><div>${esc(LABELS.eventType[v.eventType] || v.eventType)}</div></div>
-                </div>
-                ${v.notes ? `<p class="text-xs text-muted">${esc(v.notes)}</p>` : ''}
-                <div class="visit-card-actions">
-                  ${can('visits:write') ? `<button class="btn btn-secondary btn-sm" data-edit-vis="${esc(v.id)}">${icons.edit} Editar</button>` : ''}
-                  ${can('visits:delete') ? `<button class="btn btn-danger btn-sm" data-del-vis="${esc(v.id)}">${icons.trash} Eliminar</button>` : ''}
-                </div>
-              </article>
-            `;
-          })
-          .join('')}
+      <div class="toolbar">
+        <div class="search-box">
+          ${icons.search}
+          <input class="form-input" id="vis-search" placeholder="Buscar por título, propiedad o cliente..." />
+        </div>
+        <select class="form-select" id="vis-status-filter">
+          <option value="">Todos los estados</option>
+          ${Object.entries(LABELS.visitStatus).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}
+        </select>
       </div>
+
+      <div id="visits-cards-root"></div>
     `;
+
+    const renderCards = () => {
+      const q = (body.querySelector('#vis-search').value || '').trim().toLowerCase();
+      const st = body.querySelector('#vis-status-filter').value;
+      const filtered = items.filter((v) => {
+        if (st && v.status !== st) return false;
+        if (!q) return true;
+        const prop = propMap.get(v.propertyId);
+        const cli = clientMap.get(v.clientId);
+        return (
+          (v.title || '').toLowerCase().includes(q) ||
+          (prop?.title || '').toLowerCase().includes(q) ||
+          (prop?.code || '').toLowerCase().includes(q) ||
+          (cli?.fullName || '').toLowerCase().includes(q)
+        );
+      });
+
+      const cardsRoot = body.querySelector('#visits-cards-root');
+      if (!filtered.length) {
+        cardsRoot.innerHTML = emptyState({
+          title: 'Sin visitas para mostrar',
+          description: 'Programá visitas asociando propiedad, cliente y agente responsable.',
+        });
+        return;
+      }
+
+      cardsRoot.innerHTML = `
+        <div class="visit-card-list">
+          ${filtered
+            .map((v) => {
+              const prop = propMap.get(v.propertyId);
+              const cli = clientMap.get(v.clientId);
+              const ag = userMap.get(v.agentId);
+              const thumbUrl =
+                prop?.primaryPhotoId ? getApiUrl(`/api/properties/${prop.id}/media/${prop.primaryPhotoId}`) : null;
+              const waUrl = cli
+                ? buildWhatsAppUrl(
+                    cli.whatsapp || cli.phone,
+                    `Hola ${cli.fullName}, te confirmamos la visita "${v.title}" el ${formatDate(v.date)} a las ${v.startTime} hs.`
+                  )
+                : null;
+
+              return `
+                <article class="visit-rich-card">
+                  <div class="visit-rich-main" style="display:flex; gap:14px; align-items:flex-start; flex:1; min-width:0;">
+                    ${
+                      prop
+                        ? `<a href="#/properties/${esc(prop.id)}" class="visit-thumb" title="Ver propiedad ${esc(prop.code)}">${
+                            thumbUrl ? `<img src="${esc(thumbUrl)}" alt="${esc(prop.title)}" loading="lazy" />` : icons.image
+                          }</a>`
+                        : `<div class="visit-thumb">${icons.calendar}</div>`
+                    }
+                    <div class="visit-rich-body">
+                      <div class="visit-card-top">
+                        <span class="visit-datetime-pill">${formatDate(v.date)} · ${esc(v.startTime)}${v.endTime ? `–${esc(v.endTime)}` : ''} hs</span>
+                        <span class="badge badge-neutral">${esc(LABELS.eventType[v.eventType] || v.eventType)}</span>
+                      </div>
+                      <div class="font-semibold" style="font-size:15px;">${esc(v.title)}</div>
+                      <div class="text-sm text-secondary truncate">
+                        ${prop ? `<a href="#/properties/${esc(prop.id)}" class="font-medium">${esc(prop.code)} — ${esc(prop.title)}</a>` : '<span class="text-muted">Sin propiedad asignada</span>'}
+                      </div>
+                      <div class="flex items-center gap-3 text-xs text-muted" style="flex-wrap:wrap;">
+                        <span>Cliente: <strong class="text-secondary">${esc(cli?.fullName || '—')}</strong></span>
+                        <span>Agente: <strong class="text-secondary">${esc(ag?.fullName || '—')}</strong></span>
+                      </div>
+                      ${v.notes ? `<p class="text-xs text-muted">${esc(v.notes)}</p>` : ''}
+                    </div>
+                  </div>
+
+                  <div class="visit-rich-controls">
+                    ${
+                      can('visits:write')
+                        ? `
+                          <select class="form-select" data-quick-vis-status="${esc(v.id)}" style="height:34px; font-size:12.5px; width:auto; padding:0 10px;">
+                            ${Object.entries(LABELS.visitStatus)
+                              .map(([k, l]) => `<option value="${k}" ${v.status === k ? 'selected' : ''}>${esc(l)}</option>`)
+                              .join('')}
+                          </select>
+                        `
+                        : statusBadge(v.status, LABELS.visitStatus)
+                    }
+                    ${
+                      waUrl
+                        ? `<a class="btn btn-whatsapp btn-icon" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" title="Confirmar por WhatsApp">${icons.whatsapp}</a>`
+                        : ''
+                    }
+                    ${can('visits:write') ? `<button class="btn btn-secondary btn-icon" data-edit-vis="${esc(v.id)}" title="Editar">${icons.edit}</button>` : ''}
+                    ${can('visits:delete') ? `<button class="btn btn-danger btn-icon" data-del-vis="${esc(v.id)}" title="Eliminar">${icons.trash}</button>` : ''}
+                  </div>
+                </article>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+
+      cardsRoot.querySelectorAll('[data-quick-vis-status]').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          const visit = items.find((x) => x.id === sel.dataset.quickVisStatus);
+          await api.put(`/api/visits/${visit.id}`, { status: sel.value, expectedVersion: visit.version });
+          showToast('Estado de visita actualizado');
+          await loadCalendarData(container, true);
+        });
+      });
+      cardsRoot.querySelectorAll('[data-edit-vis]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const visit = items.find((v) => v.id === el.dataset.editVis);
+          openVisitModal(visit, () => loadCalendarData(container, true));
+        })
+      );
+      cardsRoot.querySelectorAll('[data-del-vis]').forEach((el) =>
+        el.addEventListener('click', async () => {
+          const ok = await confirmAction({
+            title: 'Eliminar visita',
+            message: '¿Confirmás eliminar esta visita?',
+            confirmLabel: 'Eliminar',
+          });
+          if (!ok) return;
+          await api.delete(`/api/visits/${el.dataset.delVis}`);
+          showToast('Visita eliminada');
+          await loadCalendarData(container, true);
+        })
+      );
+    };
+
+    body.querySelector('#vis-search').addEventListener('input', renderCards);
+    body.querySelector('#vis-status-filter').addEventListener('change', renderCards);
+    renderCards();
+    return;
   } else {
     const labelEl = container.querySelector('#cal-label');
     const todayStr = isoDate(new Date());

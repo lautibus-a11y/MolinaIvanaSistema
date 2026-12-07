@@ -312,6 +312,25 @@ test('Flujo integral: Acceso directo, CRUD, Reglas de negocio, Concurrencia, Med
   r = await admin.req('GET', `/api/documents/${docId}/download`);
   assert.equal(r.status, 200);
 
+  r = await admin.req('GET', `/api/documents/${docId}/preview`);
+  assert.equal(r.status, 200);
+
+  // Documento creado desde el editor tipo Word (text/html) + edición PUT
+  const wordFd = new FormData();
+  wordFd.append('file', new File(['<html><body><h1>Reserva</h1></body></html>'], 'reserva.html', { type: 'text/html' }));
+  wordFd.append('title', 'Boleto de reserva');
+  wordFd.append('category', 'reserva');
+  r = await admin.req('POST', '/api/documents', { formData: wordFd });
+  assert.equal(r.status, 201);
+  const wordDocId = r.data.item.id;
+
+  const editWordFd = new FormData();
+  editWordFd.append('file', new File(['<html><body><h1>Reserva Actualizada</h1></body></html>'], 'reserva.html', { type: 'text/html' }));
+  editWordFd.append('title', 'Boleto de reserva v2');
+  r = await admin.req('PUT', `/api/documents/${wordDocId}`, { formData: editWordFd });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.item.title, 'Boleto de reserva v2');
+
   // 10. Dashboard, Reportes y Bootstrap reflejan datos reales
   r = await admin.req('GET', '/api/dashboard');
   assert.equal(r.status, 200);

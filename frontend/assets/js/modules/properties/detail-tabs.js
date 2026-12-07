@@ -4,6 +4,7 @@ import { buildWhatsAppUrl, esc, formatBytes, formatDate, formatDateTime, formatM
 import { icons } from '../../utils/icons.js';
 import { confirmAction, emptyState, openModal, showToast, statusBadge } from '../../components/ui.js';
 import { openClientModal } from '../clients/index.js';
+import { openDocumentPreviewModal } from '../documents/index.js';
 
 function photoUrl(propId, mediaId) {
   return getApiUrl(`/api/properties/${propId}/media/${mediaId}`);
@@ -967,7 +968,8 @@ export function renderTabDocuments(root, prop, list, reload) {
                         <td class="font-mono text-sm">${formatDate(d.expirationDate)}</td>
                         <td class="text-sm text-muted">${formatBytes(d.size)}</td>
                         <td style="text-align:right; white-space:nowrap;">
-                          <a class="btn btn-secondary btn-sm" href="${esc(getApiUrl(`/api/documents/${d.id}/download`))}" target="_blank">${icons.download} Descargar</a>
+                          <button class="btn btn-secondary btn-sm" data-prev-prop-doc="${esc(d.id)}">${icons.eye} Ver</button>
+                          <a class="btn btn-ghost btn-icon" href="${esc(getApiUrl(`/api/documents/${d.id}/download`))}" target="_blank" title="Descargar">${icons.download}</a>
                           ${canDel ? `<button class="btn btn-ghost btn-icon" data-del-prop-doc="${esc(d.id)}" title="Eliminar">${icons.trash}</button>` : ''}
                         </td>
                       </tr>
@@ -1033,6 +1035,13 @@ export function renderTabDocuments(root, prop, list, reload) {
           }
         });
       },
+    });
+  });
+
+  root.querySelectorAll('[data-prev-prop-doc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const doc = list.find((x) => x.id === btn.dataset.prevPropDoc);
+      if (doc) openDocumentPreviewModal(doc, reload);
     });
   });
 

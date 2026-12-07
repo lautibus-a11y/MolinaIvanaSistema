@@ -560,6 +560,10 @@ input[type="time"].form-input {
   animation: slideUp 160ms ease;
 }
 
+.toast.toast-success {
+  border-left-color: #25D366;
+}
+
 .toast.toast-error {
   border-left-color: #D9534F;
 }
