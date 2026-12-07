@@ -82,8 +82,18 @@ async function loadOperations(container) {
                 .map((o) => {
                   const p = propMap.get(o.propertyId);
                   const c = clientMap.get(o.clientId);
+                  const thumbUrl = p?.primaryPhotoId
+                    ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`)
+                    : null;
                   return `
                     <div class="pipeline-card">
+                      ${
+                        p
+                          ? `<a href="#/properties/${esc(p.id)}" class="pipeline-card-thumb" title="Ver ${esc(p.code)}">${
+                              thumbUrl ? `<img src="${esc(thumbUrl)}" alt="${esc(p.title)}" loading="lazy" />` : icons.image
+                            }</a>`
+                          : ''
+                      }
                       <div class="flex justify-between items-center">
                         <span class="font-mono text-xs font-semibold">${esc(o.code)}</span>
                         <span class="text-xs text-muted">${esc(LABELS.operationType[o.operationType])}</span>
@@ -125,10 +135,20 @@ async function loadOperations(container) {
               .map((o) => {
                 const p = propMap.get(o.propertyId);
                 const c = clientMap.get(o.clientId);
+                const thumbUrl = p?.primaryPhotoId
+                  ? getApiUrl(`/api/properties/${p.id}/media/${p.primaryPhotoId}`)
+                  : null;
                 return `
                   <tr>
                     <td class="font-mono font-semibold">${esc(o.code)}</td>
-                    <td>${esc(p ? `${p.code} — ${p.title}` : o.propertyId)}</td>
+                    <td>
+                      <div class="flex items-center gap-2">
+                        <a href="${p ? `#/properties/${esc(p.id)}` : '#/operations'}" class="op-list-thumb">
+                          ${thumbUrl ? `<img src="${esc(thumbUrl)}" alt="${esc(p?.title || '')}" loading="lazy" />` : icons.image}
+                        </a>
+                        <span>${esc(p ? `${p.code} — ${p.title}` : o.propertyId)}</span>
+                      </div>
+                    </td>
                     <td>${esc(c?.fullName || '—')}</td>
                     <td>${esc(LABELS.operationType[o.operationType])}</td>
                     <td class="font-semibold">${formatMoney(o.agreedPrice, o.currency)}</td>
@@ -224,10 +244,33 @@ function openStageModal(op, onSaved) {
 
 async function openOperationDetailModal(id) {
   const { item: op, related } = await api.get(`/api/operations/${id}`);
+  const primaryPhoto =
+    (related.property?.photos || []).find((ph) => ph.isPrimary) || (related.property?.photos || [])[0] || null;
+  const thumbUrl =
+    related.property && primaryPhoto
+      ? getApiUrl(`/api/properties/${related.property.id}/media/${primaryPhoto.id}`)
+      : null;
+
   openModal({
     title: `Operación ${op.code}`,
     size: 'modal-lg',
     bodyHtml: `
+      ${
+        related.property
+          ? `
+            <div class="flex items-center gap-3 mb-4" style="padding:10px; background:#FAFAFA; border:1px solid var(--color-gray-border); border-radius:8px;">
+              <a href="#/properties/${esc(related.property.id)}" data-close-modal class="visit-thumb" style="width:84px; height:64px;">
+                ${thumbUrl ? `<img src="${esc(thumbUrl)}" alt="${esc(related.property.title)}" />` : icons.image}
+              </a>
+              <div style="min-width:0;">
+                <div class="font-mono text-xs text-muted">${esc(related.property.code)}</div>
+                <div class="font-semibold">${esc(related.property.title)}</div>
+                <div class="text-xs text-muted">${esc(related.property.address || '')}${related.property.city ? `, ${esc(related.property.city)}` : ''}</div>
+              </div>
+            </div>
+          `
+          : ''
+      }
       <div class="spec-list mb-4">
         <div class="spec-box"><div class="spec-box-label">Propiedad</div><div class="spec-box-value">${esc(related.property ? `${related.property.code} — ${related.property.title}` : '—')}</div></div>
         <div class="spec-box"><div class="spec-box-label">Cliente</div><div class="spec-box-value">${esc(related.client?.fullName || '—')}</div></div>
