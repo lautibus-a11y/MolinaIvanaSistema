@@ -1,6 +1,6 @@
 import { Errors } from '../../utils/errors.js';
 import { jsonResponse } from '../../utils/response.js';
-import { optionalString, readJsonBody, requireString, validateEmail } from '../../utils/validation.js';
+import { optionalString, readJsonBody, requirePhone, requireString, validateEmail } from '../../utils/validation.js';
 import { generateId, nowIso } from '../../utils/id.js';
 import { requirePermission } from '../../middleware/permissions.js';
 import { logAudit } from '../../services/audit.js';
@@ -91,16 +91,17 @@ export async function handleClients(ctx) {
   if (path === '/api/clients' && method === 'POST') {
     await requirePermission(repo, auth.user, 'clients:write');
     const body = await readJsonBody(request);
-    const fullName = requireString(body.fullName, 'Nombre y apellido', { min: 2, max: 140 });
-    const dni = optionalString(body.dni, { max: 40 });
-    const email = validateEmail(body.email);
+    const fullName = requireString(body.fullName, 'Nombre y apellido', { min: 3, max: 140 });
+    const dni = requireString(body.dni, 'DNI / Identificación', { min: 6, max: 40 });
+    const phone = requirePhone(body.phone, 'Teléfono');
+    const whatsapp = requirePhone(body.whatsapp, 'WhatsApp');
+    const email = validateEmail(body.email, { required: true });
+    const address = requireString(body.address, 'Dirección', { min: 4, max: 200 });
     const roles = validateRoles(body.roles);
 
-    if (dni) {
-      const existing = await repo.listEntity('clients');
-      if (existing.some((c) => c.dni && c.dni.toLowerCase() === dni.toLowerCase())) {
-        throw Errors.conflict('Ya existe un cliente registrado con ese DNI/Identificación. Editá el registro existente para agregarle roles.');
-      }
+    const existing = await repo.listEntity('clients');
+    if (existing.some((c) => c.dni && c.dni.toLowerCase() === dni.toLowerCase())) {
+      throw Errors.conflict('Ya existe un cliente registrado con ese DNI/Identificación. Editá el registro existente para agregarle roles.');
     }
 
     const client = await repo.createEntity(
@@ -109,10 +110,10 @@ export async function handleClients(ctx) {
         id: generateId('cli'),
         fullName,
         dni,
-        phone: optionalString(body.phone, { max: 60 }),
-        whatsapp: optionalString(body.whatsapp, { max: 60 }),
+        phone,
+        whatsapp,
         email,
-        address: optionalString(body.address, { max: 200 }),
+        address,
         roles,
         notes: optionalString(body.notes, { max: 2000 }),
         history: [
@@ -145,7 +146,7 @@ export async function handleClients(ctx) {
     await requirePermission(repo, auth.user, 'clients:write');
     const id = idMatch[1];
     const body = await readJsonBody(request);
-    const dni = body.dni !== undefined ? optionalString(body.dni, { max: 40 }) : undefined;
+    const dni = body.dni !== undefined ? requireString(body.dni, 'DNI / Identificación', { min: 6, max: 40 }) : undefined;
 
     if (dni) {
       const existing = await repo.listEntity('clients');
@@ -169,12 +170,12 @@ export async function handleClients(ctx) {
         });
         return {
           ...cur,
-          fullName: body.fullName !== undefined ? requireString(body.fullName, 'Nombre y apellido', { min: 2, max: 140 }) : cur.fullName,
+          fullName: body.fullName !== undefined ? requireString(body.fullName, 'Nombre y apellido', { min: 3, max: 140 }) : cur.fullName,
           dni: dni !== undefined ? dni : cur.dni,
-          phone: body.phone !== undefined ? optionalString(body.phone, { max: 60 }) : cur.phone,
-          whatsapp: body.whatsapp !== undefined ? optionalString(body.whatsapp, { max: 60 }) : cur.whatsapp,
-          email: body.email !== undefined ? validateEmail(body.email) : cur.email,
-          address: body.address !== undefined ? optionalString(body.address, { max: 200 }) : cur.address,
+          phone: body.phone !== undefined ? requirePhone(body.phone, 'Teléfono') : cur.phone,
+          whatsapp: body.whatsapp !== undefined ? requirePhone(body.whatsapp, 'WhatsApp') : cur.whatsapp,
+          email: body.email !== undefined ? validateEmail(body.email, { required: true }) : cur.email,
+          address: body.address !== undefined ? requireString(body.address, 'Dirección', { min: 4, max: 200 }) : cur.address,
           roles: nextRoles,
           notes: body.notes !== undefined ? optionalString(body.notes, { max: 2000 }) : cur.notes,
           history: history.slice(0, 100),

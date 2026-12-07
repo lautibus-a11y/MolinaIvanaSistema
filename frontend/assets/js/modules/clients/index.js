@@ -217,27 +217,27 @@ function openClientModal(existing, onSaved) {
         <div class="form-grid">
           <div class="form-group span-2">
             <label class="form-label">Nombre y apellido *</label>
-            <input class="form-input" name="fullName" required value="${esc(c.fullName || '')}" />
+            <input class="form-input" name="fullName" required minlength="3" value="${esc(c.fullName || '')}" placeholder="Ej. María González" />
           </div>
           <div class="form-group">
-            <label class="form-label">DNI / Identificación</label>
-            <input class="form-input" name="dni" value="${esc(c.dni || '')}" />
+            <label class="form-label">DNI / Identificación *</label>
+            <input class="form-input" name="dni" required minlength="6" value="${esc(c.dni || '')}" placeholder="Ej. 32456789" />
           </div>
           <div class="form-group">
-            <label class="form-label">Correo electrónico</label>
-            <input class="form-input" name="email" type="email" value="${esc(c.email || '')}" />
+            <label class="form-label">Correo electrónico *</label>
+            <input class="form-input" name="email" type="email" required pattern="^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$" value="${esc(c.email || '')}" placeholder="nombre@dominio.com" />
           </div>
           <div class="form-group">
-            <label class="form-label">Teléfono</label>
-            <input class="form-input" name="phone" value="${esc(c.phone || '')}" />
+            <label class="form-label">Teléfono *</label>
+            <input class="form-input" name="phone" type="tel" required minlength="7" value="${esc(c.phone || '')}" placeholder="Ej. +54 11 4567-8900" />
           </div>
           <div class="form-group">
-            <label class="form-label">WhatsApp</label>
-            <input class="form-input" name="whatsapp" value="${esc(c.whatsapp || '')}" />
+            <label class="form-label">WhatsApp *</label>
+            <input class="form-input" name="whatsapp" type="tel" required minlength="7" value="${esc(c.whatsapp || '')}" placeholder="Ej. +54 9 11 4567-8900" />
           </div>
           <div class="form-group span-2">
-            <label class="form-label">Dirección</label>
-            <input class="form-input" name="address" value="${esc(c.address || '')}" />
+            <label class="form-label">Dirección *</label>
+            <input class="form-input" name="address" required minlength="4" value="${esc(c.address || '')}" placeholder="Ej. Av. Rivadavia 14600, Ramos Mejía" />
           </div>
           <div class="form-group span-2">
             <label class="form-label">Roles del cliente *</label>

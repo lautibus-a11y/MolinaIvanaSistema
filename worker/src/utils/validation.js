@@ -57,12 +57,26 @@ export function requireEnum(value, allowed, field) {
   return value;
 }
 
-export function validateEmail(email) {
-  if (!email) return '';
-  const trimmed = String(email).trim().toLowerCase();
-  const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!re.test(trimmed)) {
-    throw Errors.unprocessable('El correo electrónico no tiene un formato válido', { field: 'email' });
+export function validateEmail(email, { required = false } = {}) {
+  const trimmed = String(email || '').trim().toLowerCase();
+  if (!trimmed) {
+    if (required) {
+      throw Errors.unprocessable('El correo electrónico es obligatorio', { field: 'email' });
+    }
+    return '';
+  }
+  const re = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
+  if (trimmed.length > 160 || trimmed.includes('..') || !re.test(trimmed)) {
+    throw Errors.unprocessable('Ingresá un correo electrónico válido (ej. nombre@dominio.com)', { field: 'email' });
+  }
+  return trimmed;
+}
+
+export function requirePhone(value, field) {
+  const trimmed = String(value || '').trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 18) {
+    throw Errors.unprocessable(`El campo "${field}" es obligatorio y debe tener al menos 7 dígitos`, { field });
   }
   return trimmed;
 }

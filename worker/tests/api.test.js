@@ -123,13 +123,34 @@ test('Flujo integral: Acceso directo, CRUD, Reglas de negocio, Concurrencia, Med
   assert.equal(r.data.authenticated, true);
   assert.equal(r.data.user.role, 'admin');
 
-  // 2. Crear Cliente (propietario + vendedor sin duplicar)
+  // 2. Validación estricta de Cliente: rechaza datos incompletos y correos inválidos
+  r = await admin.req('POST', '/api/clients', {
+    body: { fullName: 'Incompleto', roles: ['propietario'] },
+  });
+  assert.equal(r.status, 422);
+
+  r = await admin.req('POST', '/api/clients', {
+    body: {
+      fullName: 'Correo Malo',
+      dni: '30111999',
+      phone: '1155551234',
+      whatsapp: '1155551234',
+      email: 'cualquiercosa@mal',
+      address: 'Calle Falsa 123',
+      roles: ['propietario'],
+    },
+  });
+  assert.equal(r.status, 422);
+
+  // 2b. Crear Cliente válido (propietario + vendedor sin duplicar)
   r = await admin.req('POST', '/api/clients', {
     body: {
       fullName: 'Carlos Gómez',
       dni: '30111222',
       phone: '+54 11 5555-1234',
+      whatsapp: '+54 9 11 5555-1234',
       email: 'carlos@ejemplo.com',
+      address: 'Av. Cabildo 1500, CABA',
       roles: ['propietario', 'vendedor'],
     },
   });
@@ -138,13 +159,29 @@ test('Flujo integral: Acceso directo, CRUD, Reglas de negocio, Concurrencia, Med
 
   // 4b. DNI duplicado rechazado
   r = await admin.req('POST', '/api/clients', {
-    body: { fullName: 'Otro', dni: '30111222', roles: ['comprador'] },
+    body: {
+      fullName: 'Otro Cliente',
+      dni: '30111222',
+      phone: '+54 11 5555-0000',
+      whatsapp: '+54 9 11 5555-0000',
+      email: 'otro@ejemplo.com',
+      address: 'Av. Santa Fe 2000',
+      roles: ['comprador'],
+    },
   });
   assert.equal(r.status, 409);
 
   // 4c. Crear cliente comprador
   r = await admin.req('POST', '/api/clients', {
-    body: { fullName: 'Sofía Ruiz', dni: '35999888', roles: ['comprador'] },
+    body: {
+      fullName: 'Sofía Ruiz',
+      dni: '35999888',
+      phone: '+54 11 4444-8888',
+      whatsapp: '+54 9 11 4444-8888',
+      email: 'sofia@ejemplo.com',
+      address: 'Av. Rivadavia 14600, Ramos Mejía',
+      roles: ['comprador'],
+    },
   });
   assert.equal(r.status, 201);
   const buyerId = r.data.item.id;
